@@ -1,0 +1,14 @@
+{
+  "appId": "com.hydrovocab.app",
+  "appName": "HydroVocab",
+  "webDir": "www",
+  "server": {
+    "hostname": "localhost",
+    "androidScheme": "https",
+    "cleartext": false
+  },
+  "android": {
+    "allowMixedContent": false,
+    "webContentsDebuggingEnabled": false
+  }
+}

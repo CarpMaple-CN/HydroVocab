@@ -1,0 +1,49 @@
+{
+  "name": "HydroVocab · 水文专业英语",
+  "short_name": "HydroVocab",
+  "description": "面向水文与水资源工程专业英语的 3 日突击背词工具：英译汉随机出词、汉译英四选一、错词优先、离线可用。",
+  "lang": "zh-CN",
+  "dir": "ltr",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "display_override": ["standalone", "minimal-ui"],
+  "orientation": "portrait-primary",
+  "background_color": "#f6f2ff",
+  "theme_color": "#6d28d9",
+  "categories": ["education", "productivity"],
+  "icons": [
+    {
+      "src": "./assets/icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "./assets/icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "./assets/icons/icon-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "英译汉复习",
+      "short_name": "英译汉",
+      "url": "./index.html?mode=en-zh",
+      "icons": [{ "src": "./assets/icons/icon-192.png", "sizes": "192x192" }]
+    },
+    {
+      "name": "汉译英复习",
+      "short_name": "汉译英",
+      "url": "./index.html?mode=zh-en",
+      "icons": [{ "src": "./assets/icons/icon-192.png", "sizes": "192x192" }]
+    }
+  ]
+}

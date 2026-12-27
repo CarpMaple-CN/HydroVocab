@@ -1,0 +1,11 @@
+{
+  "format": 1,
+  "appId": "com.hydrovocab.app",
+  "apkVersion": "2.0.0",
+  "minApkVersion": "2.0.0",
+  "webVersion": "1.1.0",
+  "vocabVersion": "1",
+  "vocabSha256": "4fad4525a879c008978025682d3e45545310c27390257714f4220e83ed64144c",
+  "webSha256": "5adffa960a76ebba8c382eb17fd452ec062d6a8774ee275fa38518bb149f3bdf",
+  "apkUrls": []
+}

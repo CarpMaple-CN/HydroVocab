@@ -1,0 +1,329 @@
+name: Build HydroVocab APK
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    outputs:
+      artifact-id: ${{ steps.upload.outputs.artifact-id }}
+    env:
+      CI: 'true'
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Embed update public key and channel when configured
+        if: vars.UPDATE_PUBLIC_KEY != ''
+        env:
+          UPDATE_PUBLIC_KEY: ${{ vars.UPDATE_PUBLIC_KEY }}
+          UPDATE_BASE_URL: ${{ vars.UPDATE_BASE_URL }}
+        run: python3 tools/configure_updates.py configure
+
+      - name: Check version and build offline Web assets
+        run: |
+          set -euo pipefail
+          version="$(node -p "require('./package.json').version")"
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          if [[ "$GITHUB_REF_TYPE" == tag && "$GITHUB_REF_NAME" != "v$version" ]]; then
+            echo "::error::Tag must match the version in package.json"
+            exit 1
+          fi
+          echo "APP_VERSION=$version" >> "$GITHUB_ENV"
+          # Reserve versionCodes 1 and 2 for the locally signed builds.
+          echo "ANDROID_VERSION_CODE=$((GITHUB_RUN_NUMBER + 2))" >> "$GITHUB_ENV"
+          if [[ -f package-lock.json ]]; then
+            npm ci --ignore-scripts --no-audit --no-fund
+          else
+            npm install --ignore-scripts --no-audit --no-fund
+          fi
+          npm test
+          python3 tools/build_all.py
+          test -s www/index.html
+
+      - name: Generate the native shell in an isolated project and apply overrides
+        run: |
+          set -euo pipefail
+          native="$(mktemp -d "$RUNNER_TEMP/hydrovocab.XXXXXXXX")"
+          echo "NATIVE_PROJECT=$native" >> "$GITHUB_ENV"
+          cp package.json package-lock.json capacitor.config.json "$native/"
+          cp -R www "$native/www"
+          mv node_modules "$native/node_modules"
+          cd "$native"
+          npm run android:add
+          cp -R "$GITHUB_WORKSPACE/android/app/." android/app/
+          npm run android:sync
+          java_dir=src/main/java/com/hydrovocab/app
+          for path in build.gradle src/main/AndroidManifest.xml src/main/res/xml/network_security_config.xml "$java_dir"/{MainActivity,SecureStoragePlugin,NativeBackupPlugin,LiveUpdatePlugin}.java; do
+            cmp "$GITHUB_WORKSPACE/android/app/$path" "android/app/$path"
+          done
+          for plugin in SecureStoragePlugin NativeBackupPlugin LiveUpdatePlugin; do
+            grep -Fq "registerPlugin($plugin.class);" "android/app/$java_dir/MainActivity.java"
+          done
+          cmp www/index.html android/app/src/main/assets/public/index.html
+          if [[ -f "$GITHUB_WORKSPACE/android/app/src/main/assets/update-public.der" ]]; then
+            cmp "$GITHUB_WORKSPACE/android/app/src/main/assets/update-public.der" android/app/src/main/assets/update-public.der
+          fi
+          chmod +x android/gradlew
+
+      - name: Resolve stable SDK tools for the Capacitor project
+        run: |
+          set -euo pipefail
+          sdkmanager="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          vars="$NATIVE_PROJECT/android/variables.gradle"
+          api="$(awk '$1=="compileSdkVersion" && $2=="=" {print $3}' "$vars")"
+          [[ "$api" =~ ^[0-9]+$ ]] || { echo "::error::Invalid compileSdkVersion"; exit 1; }
+          listing="$RUNNER_TEMP/android-packages.txt"
+          # Both the classic SDK Manager and the new Android CLI are supported.
+          cli="$ANDROID_HOME/cmdline-tools/latest/bin/android"
+          if [[ -x "$cli" ]]; then
+            "$cli" --no-metrics --sdk="$ANDROID_HOME" sdk list --all > "$listing"
+          else
+            "$sdkmanager" --list --channel=0 > "$listing"
+          fi
+          sed -i -E 's@^([[:space:]]*)(build-tools|platforms)/@\1\2;@' "$listing"
+          # API 37 is published as android-37.0. Earlier SDKs use integer IDs.
+          platform=""
+          for id in "android-$api.0" "android-$api"; do
+            if awk -v p="platforms;$id" '$1==p {found=1} END {exit !found}' "$listing"; then
+              platform="platforms;$id"
+              break
+            fi
+          done
+          if [[ -z "$platform" ]]; then
+            echo "::error::Missing stable Android platform for API $api."
+            exit 1
+          fi
+          version="$(awk -v api="$api" '$1 ~ /^build-tools;[0-9]+\.[0-9]+\.[0-9]+$/ {
+            split($1, parts, ";"); split(parts[2], v, /[.]/)
+            if (v[1]==api) print parts[2]
+          }' "$listing" | sort -Vu | tail -1)"
+          [[ -n "$version" ]] || { echo "::error::Missing stable Build Tools $api.x.x"; exit 1; }
+          if [[ -x "$cli" ]]; then
+            "$cli" --no-metrics --sdk="$ANDROID_HOME" sdk install "platforms/$id"
+            "$cli" --no-metrics --sdk="$ANDROID_HOME" sdk install "build-tools/$version"
+          else
+            "$sdkmanager" --install "$platform" "build-tools;$version"
+          fi
+          tools="$ANDROID_HOME/build-tools/$version"
+          test -s "$ANDROID_HOME/platforms/$id/android.jar"
+          test -x "$tools/apksigner"
+          test -x "$tools/zipalign"
+          echo "APK_TOOLS=$tools" >> "$GITHUB_ENV"
+          echo "Android API $api / Build Tools $version" >> "$GITHUB_STEP_SUMMARY"
+          cd "$NATIVE_PROJECT/android"
+          ./gradlew --no-daemon --no-configuration-cache :app:compileDebugJavaWithJavac
+
+      - name: Assemble release and verify the APK signing certificate
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          umask 077
+          for key in ANDROID_KEYSTORE_BASE64 ANDROID_KEYSTORE_PASSWORD ANDROID_KEY_ALIAS ANDROID_KEY_PASSWORD; do
+            if [[ -z "${!key:-}" ]]; then
+              echo "::error::Missing repository secret $key"
+              exit 1
+            fi
+          done
+          export ANDROID_KEYSTORE_PATH="$RUNNER_TEMP/hydrovocab-release.p12"
+          trap 'rm -f -- "$ANDROID_KEYSTORE_PATH"' EXIT
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | tr -d '[:space:]' | base64 --decode > "$ANDROID_KEYSTORE_PATH"
+          unset ANDROID_KEYSTORE_BASE64
+          expected="$(keytool -exportcert -storetype PKCS12 -keystore "$ANDROID_KEYSTORE_PATH" -alias "$ANDROID_KEY_ALIAS" -storepass:env ANDROID_KEYSTORE_PASSWORD | sha256sum | cut -d' ' -f1)"
+          cd "$NATIVE_PROJECT/android"
+          ./gradlew --no-daemon --no-configuration-cache :app:assembleRelease
+          unset ANDROID_KEYSTORE_PASSWORD ANDROID_KEY_PASSWORD ANDROID_KEY_ALIAS
+          apk=app/build/outputs/apk/release/app-release.apk
+          test -s "$apk"
+          tools="$APK_TOOLS"
+          report="$("$tools/apksigner" verify --verbose --print-certs "$apk")"
+          # Build Tools 37 prints "V2 Signer:" instead of "Signer #1".
+          actual="$(awk '/^(Signer #1|V[0-9.]+ Signer):? certificate SHA-256 digest:/ {print tolower($NF)}' <<< "$report" | sort -u)"
+          [[ "$actual" =~ ^[0-9a-f]{64}$ && "$actual" == "$expected" ]]
+          "$tools/zipalign" -c -P 16 4 "$apk"
+          mkdir -p "$GITHUB_WORKSPACE/dist"
+          filename="HydroVocab-v$APP_VERSION-$ANDROID_VERSION_CODE.apk"
+          cp "$apk" "$GITHUB_WORKSPACE/dist/$filename"
+          cd "$GITHUB_WORKSPACE/dist"
+          sha256sum "$filename" > "$filename.sha256"
+          echo "Verified $filename with certificate SHA-256 $actual" >> "$GITHUB_STEP_SUMMARY"
+
+      - id: upload
+        uses: actions/upload-artifact@v7
+        with:
+          name: HydroVocab-APK-${{ github.run_number }}-${{ github.run_attempt }}
+          path: |
+            dist/HydroVocab-*.apk
+            dist/HydroVocab-*.apk.sha256
+          if-no-files-found: error
+          retention-days: 14
+          compression-level: 0
+
+  release:
+    needs: build
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          artifact-ids: ${{ needs.build.outputs.artifact-id }}
+          merge-multiple: true
+          path: dist
+      - name: Publish verified tag assets
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          cd dist
+          sha256sum -c HydroVocab-*.apk.sha256
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag \
+            --title "HydroVocab $GITHUB_REF_NAME" --generate-notes HydroVocab-*.apk HydroVocab-*.apk.sha256
+
+  updates:
+    needs: [build, release]
+    if: >-
+      !cancelled() && needs.build.result == 'success' && vars.UPDATE_PUBLIC_KEY != '' &&
+      (github.ref == 'refs/heads/main' || needs.release.result == 'success')
+    permissions:
+      contents: write
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    concurrency:
+      group: hydrovocab-signed-updates
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Prepare the same trust key and sources as the APK
+        env:
+          UPDATE_PUBLIC_KEY: ${{ vars.UPDATE_PUBLIC_KEY }}
+          UPDATE_BASE_URL: ${{ vars.UPDATE_BASE_URL }}
+        run: |
+          set -euo pipefail
+          python3 tools/configure_updates.py configure
+          npm test
+
+      - name: Find the signed APK for this version
+        id: published
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          version="$(node -p "require('./package.json').version")"
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          json="$RUNNER_TEMP/hv-release.json"
+          code="$(curl --silent --show-error --max-time 30 --output "$json" --write-out '%{http_code}' \
+            -H "Authorization: Bearer $GH_TOKEN" -H 'Accept: application/vnd.github+json' \
+            "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/releases/tags/v$version")"
+          if [[ "$code" == 404 && "$GITHUB_REF" == refs/heads/main ]]; then
+            echo "APK artifact built. Push tag v$version to publish the first APK and enable updates." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          [[ "$code" == 200 ]] || { echo "::error::Release lookup failed (HTTP $code)"; exit 1; }
+          url="$(node -e '
+            const release = JSON.parse(require("node:fs").readFileSync(process.argv[1], "utf8"));
+            const apks = release.assets.filter(a => a.state === "uploaded" && a.name.endsWith(".apk"));
+            if (release.draft || apks.length !== 1) throw Error("Expected one published APK");
+            console.log(apks[0].browser_download_url);
+          ' "$json")"
+          [[ "$url" == "https://github.com/$GITHUB_REPOSITORY/releases/download/v$version/"* && "$url" != *$'\n'* && "$url" != *$'\r'* ]]
+          echo "APK_URL=$url" >> "$GITHUB_ENV"
+          echo "ready=true" >> "$GITHUB_OUTPUT"
+
+      - name: Retrieve previous signed resources
+        if: steps.published.outputs.ready == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          channel="$RUNNER_TEMP/hv-channel"
+          git init -q -b hv-updates "$channel"
+          cd "$channel"
+          git remote add origin "https://github.com/$GITHUB_REPOSITORY.git"
+          export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.https://github.com/.extraheader
+          export GIT_CONFIG_VALUE_0="Authorization: Basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
+          ref="$(git ls-remote --heads origin refs/heads/hv-updates)"
+          if [[ -n "$ref" ]]; then
+            git fetch --no-tags --depth=1 origin refs/heads/hv-updates
+            git update-ref HEAD FETCH_HEAD
+            git read-tree HEAD
+            mkdir "$RUNNER_TEMP/previous"
+            for file in version.json version.sig vocabulary.json web-update.zip; do
+              git show "HEAD:updates/$file" > "$RUNNER_TEMP/previous/$file"
+            done
+          fi
+
+      - name: Build resources and reject stale versions
+        if: steps.published.outputs.ready == 'true'
+        env:
+          MIRROR: ${{ vars.UPDATE_APK_MIRROR }}
+        run: |
+          set -euo pipefail
+          args=()
+          if [[ -n "${MIRROR:-}" ]]; then args+=(--apk-url "$MIRROR"); fi
+          python3 tools/build_update.py "${args[@]}" --apk-url "$APK_URL"
+          if [[ -d "$RUNNER_TEMP/previous" ]]; then
+            python3 tools/sign_update.py verify --public android/app/src/main/assets/update-public.der --dir "$RUNNER_TEMP/previous"
+            python3 tools/configure_updates.py guard "$RUNNER_TEMP/previous" dist/updates
+          fi
+
+      - name: Sign manifest with the encrypted update key
+        if: steps.published.outputs.ready == 'true'
+        env:
+          UPDATE_SIGNING_PRIVATE_KEY: ${{ secrets.UPDATE_SIGNING_PRIVATE_KEY }}
+          UPDATE_SIGNING_PASSWORD: ${{ secrets.UPDATE_SIGNING_PASSWORD }}
+        run: python3 tools/sign_update.py sign --public android/app/src/main/assets/update-public.der
+
+      - name: Verify and publish one atomic branch commit
+        if: steps.published.outputs.ready == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          python3 tools/sign_update.py verify --public android/app/src/main/assets/update-public.der
+          if [[ -f "$RUNNER_TEMP/previous/version.json" ]] && cmp -s "$RUNNER_TEMP/previous/version.json" dist/updates/version.json; then
+            echo "Identical signed release already published." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          cd "$RUNNER_TEMP/hv-channel"
+          mkdir updates
+          cp "$GITHUB_WORKSPACE"/dist/updates/{version.json,version.sig,vocabulary.json,web-update.zip} updates/
+          git -c core.autocrlf=false add -- updates
+          git -c 'user.name=github-actions[bot]' -c 'user.email=41898282+github-actions[bot]@users.noreply.github.com' commit -m "HydroVocab resources from $GITHUB_SHA"
+          export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.https://github.com/.extraheader
+          export GIT_CONFIG_VALUE_0="Authorization: Basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
+          git push origin HEAD:refs/heads/hv-updates
+          echo "Published signed resources to hv-updates/updates at $(git rev-parse HEAD)" >> "$GITHUB_STEP_SUMMARY"
