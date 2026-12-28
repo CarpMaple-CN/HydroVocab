@@ -1534,7 +1534,7 @@ function androidUpdates(native, plugin, report) {
         <div class="panel-head"><h3>软件更新</h3></div>
         <p id="software-status" role="status" style="white-space:pre-line;overflow-wrap:anywhere"></p>
         <button id="software-check" class="button button-primary" style="min-height:48px" data-action="check-software">检查软件更新</button>
-        <details><summary style="padding:14px 0">2.2.0 更新日志</summary>
+        <details><summary style="padding:14px 0">2.2.1 更新日志</summary>
           <p>新增词库中心、六本考试词书、跨词书进度和分层筛选。支持导入 JSON、CSV、TXT 及独立档案。</p>
         </details>
         <button class="button button-secondary" style="min-height:48px" data-action="check-books">检查词库更新</button>

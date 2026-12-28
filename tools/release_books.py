@@ -26,7 +26,7 @@ def embed():
     require(source[start + size] == ';', 'Unexpected catalog declaration')
     source = source[:start] + json.dumps(index, ensure_ascii=False, indent=2) + source[start + size:]
     # Migrate the pre-center checkout only. Keep future explicit version bumps.
-    source = source.replace("  webVersion: '1.1.0',", "  webVersion: '2.2.0',")
+    source = source.replace("  webVersion: '1.1.0',", "  webVersion: '2.2.1',")
     path.write_text(source, encoding='utf8', newline='\n')
     subprocess.run(['node', '--input-type=module', '-e', """
       import {EMBEDDED_CATALOG as catalog} from './assets/js/config.js';

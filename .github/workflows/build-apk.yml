@@ -308,7 +308,7 @@ jobs:
           python3 tools/build_books.py --out dist/book-release
           args=()
           if [[ -n "${MIRROR:-}" ]]; then args+=(--apk-url "$MIRROR"); fi
-          python3 tools/build_update.py --min-apk-version 2.2.0 "${args[@]}" --apk-url "$APK_URL"
+          python3 tools/build_update.py --min-apk-version 2.2.1 "${args[@]}" --apk-url "$APK_URL"
           if [[ -d "$RUNNER_TEMP/previous" ]]; then
             python3 tools/sign_update.py verify --public android/app/src/main/assets/update-public.der --dir "$RUNNER_TEMP/previous"
             python3 tools/configure_updates.py guard "$RUNNER_TEMP/previous" dist/updates
