@@ -1,13 +1,13 @@
 {
   "apkUrls": [
-    "https://github.com/CarpMaple-CN/HydroVocab/releases/download/v2.0.0/HydroVocab-v2.0.0-4.apk"
+    "https://github.com/CarpMaple-CN/HydroVocab/releases/download/v2.2.1/HydroVocab-v2.2.1-15.apk"
   ],
-  "apkVersion": "2.0.0",
+  "apkVersion": "2.2.1",
   "appId": "com.hydrovocab.app",
   "format": 1,
-  "minApkVersion": "2.0.0",
+  "minApkVersion": "2.2.1",
   "vocabSha256": "eea02c57e9b22d648f8017409b0bd24fecc3178e7a2b4dd06c58d9f7732b7a60",
   "vocabVersion": "1",
-  "webSha256": "9f3f1be2b96a00b88d03f4d5cd1cc3c70f9229ddfc0f8e6fe8a6559ba0bae014",
-  "webVersion": "1.1.0"
+  "webSha256": "c9e7a0863d4e38ebf66f3d2017fa1ef4723eecedd91a57d467e44d1c28b4c661",
+  "webVersion": "2.2.1"
 }
