@@ -1928,3 +1928,42 @@ html, button, a, input, select {touch-action:manipulation}
 .vc-dialog summary{cursor:pointer;line-height:48px}
 @media(prefers-color-scheme:dark){.vc-center [aria-pressed=true],.vc-center [data-vc=import],.vc-dialog [type=submit]{background:#80ebd8;color:#062c3b;border-color:transparent}}
 
+
+/* Shared training sheet. Keep the regular navigation and theme tokens. */
+.training-links,.radio-actions{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:12px 0}
+.training-links button,.training button,.training select,.training input:not([type=checkbox]){
+  min-height:48px;min-width:0;padding:9px 6px;border-radius:14px;
+  font:inherit;font-size:15px;color:var(--ink);background:var(--surface);
+  border:1px solid var(--line-strong);touch-action:manipulation
+}
+.training-links button,.training button{font-weight:700;cursor:pointer}
+.training-links button{background:var(--primary-soft);color:var(--primary-deep)}
+.training-card .modal-close{width:48px;height:48px}
+.training,.training form{display:grid;grid-template-columns:minmax(0,1fr);gap:10px;overflow-wrap:anywhere}
+.training small{color:var(--muted);font-size:13px;line-height:1.6}
+.training label{display:flex;align-items:center;gap:10px;min-height:48px}
+.training select{margin-left:auto;width:55%}
+.training input[type=checkbox]{width:22px;height:22px;accent-color:#007882}
+.training input:not([type=checkbox]){font-size:17px;padding-inline:14px}
+.training .accent{background:#006d78;color:white;border-color:transparent}
+.training button:disabled{opacity:.5}
+.training mark{background:var(--danger-bg);color:var(--danger);text-decoration:underline}
+.training summary{cursor:pointer;padding:12px 0;min-height:48px}
+.training .context-line{font-size:20px;line-height:1.65;color:var(--ink)}
+.training .sheet{scroll-margin-top:80px}
+.radio-face{display:grid;text-align:center;gap:10px;padding:22px 12px;border-radius:20px;background:var(--surface-soft)}
+.radio-face strong{font-size:clamp(25px,7vw,38px);line-height:1.2;color:var(--ink)}
+.radio-face p{max-height:18vh;overflow:auto;line-height:1.6;color:var(--ink-soft)}
+.training-card.sleeping{position:fixed;inset:0;width:100%;max-width:none;height:100%;max-height:none;margin:0;
+  border-radius:0;background:#020506;color:#96b2b0;padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom)}
+.sleeping .modal-head,.sleeping .training form,.sleeping .training>small:first-child{display:none}
+.sleeping .training{min-height:86vh;min-height:86dvh;align-content:center}
+.sleeping .radio-face{background:transparent}
+.sleeping .radio-face strong{font-size:clamp(32px,10vw,56px);color:#9abdb9}
+.sleeping .radio-face p,.sleeping .training small{color:#77938e}
+.sleeping .training button{background:#091615;color:#93b5b0;border-color:#172725}
+@media(prefers-reduced-motion:no-preference){
+  .sleeping .radio-face{animation:radio-shift 55s ease-in-out infinite alternate}
+  @keyframes radio-shift{from{transform:translateY(-7px)}to{transform:translateY(7px)}}
+}
+@media(prefers-color-scheme:dark){.training-links button{color:#a0e9e2;background:#113339}}

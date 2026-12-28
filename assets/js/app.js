@@ -1,3 +1,6 @@
+import { createRadioPlayer, radioDefaults } from './radioPlayer.js';
+import { createPaper, previewPaper, paperModes, paperRanges } from './printExport.js';
+import { createClozeMode, renderClozeDetails } from './clozeMode.js';
 import { createClassPanel } from './classPanel.js';
 import { createDatabase } from './database.js';
 import { esc, clamp, asInt, normalizeLabel, localDateKey, todayKey, dateOffsetKey, weekdayShort, uniqueBy } from './utils.js';
@@ -543,7 +546,7 @@ function androidUpdates(native, plugin, report) {
     updateChrome();
     if (ui.view === 'library') {
       if(browsing) renderLibraryResults();
-      else {main.append(centerRoot);center.refresh();}
+      else {main.insertAdjacentHTML('beforeend',trainingLinks());main.append(centerRoot);center.refresh();}
     }
     if (ui.view === 'quiz') {
       // Keep controls outside the transformed swipe card so fixed positioning
@@ -734,6 +737,7 @@ function androidUpdates(native, plugin, report) {
         </div>
       </section>
 
+      ${trainingLinks()}
       <section class="stats-strip" aria-label="学习概览">
         <div class="stat-card" style="--tone:#7c3aed">
           <div class="stat-label">已复习</div>
@@ -1044,6 +1048,7 @@ function androidUpdates(native, plugin, report) {
         : renderAssess(item,current.event?.firstAttemptCorrect===false)}
       ${notes}
       ${examples}
+        ${renderClozeDetails(item,allIds)}
       ${confusableBlock}
       <p class="answer-footnote">释义与笔记来自课程资料；音标仅在可查的离线词典数据中补充，缺失时不臆造。</p>
     </section>`;
@@ -1329,6 +1334,7 @@ function androidUpdates(native, plugin, report) {
         <div class="word-detail-section">
           <div class="word-detail-label">例句</div>
           ${examples}
+        ${renderClozeDetails(item,allIds)}
         </div>
         <div class="word-detail-section">
           <div class="word-detail-label">所属章节</div>
@@ -1534,8 +1540,9 @@ function androidUpdates(native, plugin, report) {
         <div class="panel-head"><h3>软件更新</h3></div>
         <p id="software-status" role="status" style="white-space:pre-line;overflow-wrap:anywhere"></p>
         <button id="software-check" class="button button-primary" style="min-height:48px" data-action="check-software">检查软件更新</button>
-        <details><summary style="padding:14px 0">2.2.1 更新日志</summary>
-          <p>新增词库中心、六本考试词书、跨词书进度和分层筛选。支持导入 JSON、CSV、TXT 及独立档案。</p>
+        <details><summary style="padding:14px 0">${esc(APP_VERSION)} 前端更新日志</summary>
+          <p>首页和词库中心新增磨耳朵、语境挖空和 A4 默写纸。支持导入例句、熟词僻义和易混辨析。</p>
+          <p>朗读需本机离线语音包，锁屏播放受系统限制。没有可用例句时自动切换普通训练。打印不可用时可复制文本。</p>
         </details>
         <button class="button button-secondary" style="min-height:48px" data-action="check-books">检查词库更新</button>
       </section>`:''}
@@ -1745,7 +1752,165 @@ function androidUpdates(native, plugin, report) {
   }
 
   /* ————— Modal ————— */
+  let trainingCleanup=null;
+  function trainingLinks(){
+    return '<section class="training-links"><button data-action="train-radio">磨耳朵</button><button data-action="train-cloze">语境挖空</button><button data-action="train-paper">默写纸</button></section>';
+  }
+  function openTraining(type){
+    const {manager,bookId,items:filtered}=center.snapshot();
+    const context={rows:manager.items(),filtered,bookId,lookup:key=>resolver.lookup(progress,key)};
+    const titles={radio:'磨耳朵',paper:'A4 默写纸',cloze:'语境挖空'};
+    openModal(titles[type],'<div class="training"></div>');
+    const root=modalRoot.querySelector('.training');
+    const card=modalRoot.querySelector('.modal-card');
+    card.classList.add('training-card');
+    function select(name,title,values,selected){
+      return '<label>'+title+'<select name="'+name+'">'+Object.entries(values).map(([k,v])=>
+        '<option value="'+esc(k)+'" '+(String(selected)===k?'selected':'')+'>'+esc(v)+'</option>').join('')+'</select></label>';
+    }
+    const title='<small>'+esc(bookName)+' · 当前筛选 '+filtered.length+' 词</small>';
+    const fail=msg=>{root.querySelector('[role=status]').textContent=msg;};
+    if(type==='paper'){
+      root.innerHTML=title+'<form>'+select('range','导出范围',paperRanges,'filtered')+
+        select('mode','试卷模式',paperModes,'enZh')+
+        [['phonetic','音标提示'],['answers','附加参考答案页'],['header','打印日期与页眉']].map(([k,t])=>
+          '<label><input type="checkbox" name="'+k+'" '+(k==='phonetic'?'':'checked')+'>'+t+'</label>').join('')+
+        '<button class="accent">预览并打印 / 导出 PDF</button></form><small role="status"></small><div class="sheet"></div>';
+      const form=root.querySelector('form'),sheet=root.querySelector('.sheet');
+      const fields=form.elements;
+      form.onchange=()=>{
+        fields.answers.disabled=fields.mode.value==='study';
+        sheet.replaceChildren();fail('');
+      };
+      form.onsubmit=e=>{
+        e.preventDefault();
+        try{
+          const paper=createPaper({...context,bookName,range:fields.range.value,mode:fields.mode.value,
+            answers:fields.answers.checked,header:fields.header.checked,phonetic:fields.phonetic.checked});
+          previewPaper(sheet,paper,{notify:showToast});
+          fail(paper.total+' 词 · 打印时选择 A4 纵向，关闭浏览器默认页眉页脚');
+          sheet.scrollIntoView({block:'start'});
+        }catch(err){fail(err.message);}
+      };
+      return;
+    }
+    if(type==='cloze'){
+      const quiz=createClozeMode(filtered,{notify:msg=>showToast(msg,4200),onFallback:()=>{
+        closeModal();
+        if(filtered.length)startQuiz('en-zh');else navigate('library');
+      }});
+      if(!quiz)return;
+      let score=0;
+      function draw(){
+        const {card:question,index,total,result}=quiz.current();
+        if(!question){
+          root.innerHTML='<h3>本组完成 · 答对 '+score+' / '+total+'</h3><button data-action="close-modal">完成</button>';
+          return;
+        }
+        root.innerHTML=title+'<small>语境练习 '+(index+1)+' / '+total+' · 本组单独计分</small>'+
+          '<p class="context-line">'+esc(result?question.original:question.prompt)+'</p>'+
+          '<details><summary>中文提示</summary>'+esc(question.item.zh)+'</details>'+
+          (result?'<h3>'+(result.right?'回答正确':'请核对词形与拼写')+'</h3>'+
+            result.gaps.map(g=>'<div>'+g.letters.map(l=>l.wrong?'<mark>'+esc(l.text)+'</mark>':esc(l.text)).join('')+
+              ' · '+esc(g.answer)+'</div>').join('')+renderClozeDetails(question.item,allIds)+
+            '<button class="accent">下一题</button>':
+            '<form>'+question.answers.map((_,i)=>'<input required maxlength="260" autocomplete="off" autocapitalize="none" spellcheck="false" aria-label="第 '+(i+1)+' 空" placeholder="第 '+(i+1)+' 空 · 输入句中词形">').join('')+
+            '<button class="accent">检查答案</button></form>');
+        card.scrollTop=0;
+        if(result)root.querySelector('button').onclick=()=>{quiz.next();draw();};
+        else root.querySelector('form').onsubmit=e=>{
+          e.preventDefault();
+          const inputs=[...root.querySelectorAll('input')];
+          const empty=inputs.find(i=>!i.value.trim());
+          if(empty)return empty.focus();
+          if(quiz.submit(inputs.map(i=>i.value)).right)score++;
+          draw();
+        };
+      }
+      draw();
+      return;
+    }
+    const player=createRadioPlayer({scope:profile.scope,notify:msg=>{fail(msg);showToast(msg,4000);},
+      adapter:native.android?window.Capacitor.Plugins?.OfflineTTS:null,onChange:paint});
+    const saved=player.checkpoint();
+    const canResume=saved?.bookId===bookId&&!saved.ended&&['book','filtered','core','wrong'].includes(saved.range);
+    const opts={...radioDefaults,...(canResume?saved.options:{})};
+    const numbers=(min,max,unit)=>Object.fromEntries(Array.from({length:max-min+1},(_,i)=>[min+i,(min+i)+unit]));
+    root.innerHTML=title+'<div class="radio-face"><small></small><strong>准备播放</strong><p>仅使用设备离线语音</p></div>'+
+      '<div class="radio-actions"><button>上一词</button><button class="accent">播放</button><button>下一词</button></div>'+
+      '<small role="status">部分手机锁屏后可能暂停，返回后可继续播放。</small>'+
+      '<button class="sleep-toggle">睡眠暗屏</button><form>'+
+      select('range','播放范围',{filtered:'当前筛选',book:'整本词书',core:'高频未掌握词',wrong:'历史错词'},canResume?saved.range:'filtered')+
+      select('order','播放顺序',{sequence:'顺序',random:'随机',repeat:'单词循环'},opts.order)+
+      select('rate','语速',{'0.8':'0.8×','1':'1.0×','1.2':'1.2×'},opts.rate)+
+      select('minutes','定时关闭',{0:'不限时',15:'15 分钟',30:'30 分钟',60:'60 分钟'},opts.minutes)+
+      select('english','英文',numbers(1,5,' 遍'),opts.english)+select('gap','英文后停顿',numbers(0,10,' 秒'),opts.gap)+
+      select('chinese','中文',numbers(0,5,' 遍'),opts.chinese)+select('interval','切词间隔',numbers(0,10,' 秒'),opts.interval)+'</form>';
+    const form=root.querySelector('form'),face=root.querySelector('.radio-face');
+    const [prev,toggle,next]=root.querySelectorAll('.radio-actions button');
+    const sleep=root.querySelector('.sleep-toggle');
+    function paint(s){
+      if(card.classList.contains('sleeping')){
+        if(s.playing)void wake();else unlock();
+      }
+      prev.disabled=next.disabled=!s.item;
+      toggle.textContent=s.playing?'暂停':s.ended?'重播':'播放';
+      if(!s.item)return;
+      face.querySelector('small').textContent=(s.index+1)+' / '+s.total+
+        (s.deadline?' · '+new Date(s.deadline).toLocaleTimeString('zh-CN')+' 关闭':'');
+      face.querySelector('strong').textContent=s.item.en;
+      face.querySelector('p').textContent=s.item.zh;
+    }
+    function load(resume){
+      const {range,order,...data}=Object.fromEntries(new FormData(form));
+      const settings={order,...Object.fromEntries(Object.entries(data).map(([k,v])=>[k,Number(v)]))};
+      return player.load({...context,range,settings,resume});
+    }
+    let ready=load(canResume);
+    paint(player.snapshot());
+    form.onchange=()=>{
+      player.stop();
+      fail('已调整设置，点击播放开始');
+      ready=load(false);
+      if(!ready){
+        face.querySelector('strong').textContent='暂无词条';
+        face.querySelector('p').textContent=face.querySelector('small').textContent='';
+        prev.disabled=next.disabled=true;
+      }
+    };
+    prev.onclick=player.previous;next.onclick=player.next;
+    toggle.onclick=()=>{
+      if(!ready)return fail('请先选择有词条的范围');
+      if(player.snapshot().playing)player.pause();
+      else{fail('锁屏后如遇中断，请返回此处继续播放');player.play();}
+    };
+    let lock=null,requesting=false;
+    async function wake(){
+      if(!card.classList.contains('sleeping')||lock||requesting||document.hidden||!player.snapshot().playing)return;
+      requesting=true;
+      try{
+        const held=await navigator.wakeLock.request('screen');
+        if(!card.classList.contains('sleeping')||!player.snapshot().playing)return await held.release();
+        lock=held;
+        held.onrelease=()=>{if(lock===held)lock=null;};
+      }catch{fail('无法保持亮屏，系统息屏后播放可能暂停');}
+      finally{requesting=false;}
+    }
+    function unlock(){lock?.release().catch(()=>{});lock=null;}
+    function release(){
+      card.classList.remove('sleeping');
+      unlock();
+    }
+    sleep.onclick=()=>{
+      if(card.classList.contains('sleeping')){release();sleep.textContent='睡眠暗屏';}
+      else{card.classList.add('sleeping');sleep.textContent='退出暗屏';card.scrollTop=0;void wake();}
+    };
+    document.addEventListener('visibilitychange',wake);
+    trainingCleanup=()=>{document.removeEventListener('visibilitychange',wake);release();player.destroy();};
+  }
+
   function openModal(title, bodyHtml) {
+    if(trainingCleanup){trainingCleanup();trainingCleanup=null;}
     audio.stop();
     ui.lastFocused = document.activeElement;
     ui.modalOpen = true;
@@ -1764,6 +1929,7 @@ function androidUpdates(native, plugin, report) {
 
   function closeModal() {
     if (!ui.modalOpen) return;
+    if(trainingCleanup){trainingCleanup();trainingCleanup=null;}
     syncPanel?.dismiss();
     ui.modalOpen = false;
     document.body.classList.remove('modal-open');
@@ -2203,6 +2369,8 @@ function androidUpdates(native, plugin, report) {
       if (!actionTarget) return;
       const action = actionTarget.dataset.action;
       switch (action) {
+        case 'train-radio':case 'train-paper':case 'train-cloze':
+          openTraining(action.slice(6));break;
         case 'check-software': void checkSoftware();break;
         case 'check-books':
           navigate('library');
@@ -2393,6 +2561,8 @@ function androidUpdates(native, plugin, report) {
       const app = window.Capacitor.Plugins.App;
       let lastBack = 0;
       const onBack = () => {
+        const sleeping=modalRoot.querySelector('.sleeping .sleep-toggle');
+        if(sleeping)return sleeping.click();
         if(center.closePreview())return;
         if(ui.view==='library'&&browsing&&!ui.modalOpen)return navigate('library');
         if (ui.modalOpen) return closeModal();

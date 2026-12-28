@@ -3,7 +3,9 @@ import { normalizeItems, wordKey } from './vocabManager.js';
 const maxBytes=12*1024*1024;
 const aliases=new Map(Object.entries({
   word:'en',english:'en',英文:'en',单词:'en',meaning:'zh',translation:'zh',chinese:'zh',
-  释义:'zh',中文:'zh',中文释义:'zh',音标:'phonetic',词性:'pos',标签:'tags',tag:'tags'
+  释义:'zh',中文:'zh',中文释义:'zh',音标:'phonetic',词性:'pos',标签:'tags',tag:'tags',
+  例句:'example',例句列表:'examples',专业例句:'professionalexamples',
+  熟词僻义:'raremeanings',易混辨析:'confusablenotes',易混词:'confusables',词形:'forms'
 }));
 const labels=new Map([['高频','high_frequency'],['高频词','high_frequency'],['大纲','syllabus'],
   ['大纲词','syllabus'],['专业','professional'],['易混词','confusable'],['熟词僻义','polysemy']]);
@@ -48,12 +50,25 @@ function parseLine(s){
   const match=s.match(/^(.+?)\s+(?=[\u3400-\u9fff])(.+)$/u)||s.match(/^(\S+)\s+(.+)$/u);
   return match?{en:match[1],zh:match[2]}:null;
 }
+// Extra fields remain local dictionary data. Never import foreign progress IDs.
+const extraFields=['example','examples','professionalExamples','rareMeanings','confusableNotes','forms'];
+function extraText(value,name){
+  if(value==null||value==='')return [];
+  const list=Array.isArray(value)?value:[value];
+  requireImport(list.length<=32,name+' 最多 32 条');
+  return list.map(text=>{
+    requireImport(typeof text==='string'&&text.length<=(name==='forms'?256:4096),
+      name+' 需要文本或文本数组');
+    return text.normalize('NFC').trim().replace(/\s+/gu,' ');
+  }).filter(Boolean);
+}
 function cleanEntry(input){
   requireImport(input&&typeof input==='object'&&!Array.isArray(input),'缺少英文或释义');
   const row={};
   for(const [k,v] of Object.entries(input)){
     const name=field(k);
-    if(['en','zh','pos','phonetic','tags','kind','casesensitive'].includes(name))row[name]=v;
+    if(['en','zh','pos','phonetic','tags','kind','casesensitive','confusables'].includes(name)||
+      extraFields.some(k=>k.toLowerCase()===name))row[name]=v;
   }
   let tags=row.tags??[];
   if(typeof tags==='string')tags=tags.split(/[;；,，|\s]+/u).filter(Boolean);
@@ -67,6 +82,19 @@ function cleanEntry(input){
   requireImport(entry.en&&entry.zh,'英文或释义为空');
   entry.kind=row.kind??(entry.en.includes(' ')?'phrase':'word');
   entry.caseSensitive=row.casesensitive??false;
+  for(const name of extraFields){
+    const values=extraText(row[name.toLowerCase()],name);
+    if(name==='confusableNotes'){
+      const references=extraText(row.confusables,'confusables');
+      values.push(...references.filter(t=>!/^hv-\d+$/.test(t)));
+      requireImport(values.length<=32,'易混辨析最多 32 条');
+    }
+    if(!values.length)continue;
+    if(name==='example'){
+      requireImport(values.length===1,'多条例句请使用 examples');
+      entry.example=values[0];
+    }else entry[name]=[...new Set(values)];
+  }
   return normalizeItems('custom-preview',[entry])[0];
 }
 function parseVocab(text,format){
@@ -123,9 +151,12 @@ async function commitVocab(db,preview,name,defaults=[]){
 }
 function exportVocab(book){
   requireImport(/^custom-[a-z0-9-]+$/.test(book?.id),'仅支持导出自定义词书');
-  const items=book.items.map(({en,zh,phonetic,pos,tags,kind,caseSensitive})=>({
-    en,zh,phonetic,pos,tags,kind,caseSensitive,wordKey:wordKey(en,kind,caseSensitive)
-  }));
+  const items=book.items.map(row=>{
+    const {en,zh,phonetic,pos,tags,kind,caseSensitive}=row;
+    const extra=Object.fromEntries(extraFields.filter(k=>Object.hasOwn(row,k)).map(k=>[k,row[k]]));
+    return {...extra,
+    en,zh,phonetic,pos,tags,kind,caseSensitive,wordKey:wordKey(en,kind,caseSensitive)};
+  });
   const json=JSON.stringify({schemaVersion:1,name:book.name,items});
   requireImport(new TextEncoder().encode(json).length<=maxBytes,'导出文件过大，请拆分词书');
   return json;
