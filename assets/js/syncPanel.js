@@ -130,12 +130,22 @@ function createSyncPanel({ids,native,local,replace,open,close,notify}) {
       }
       if (op==='save') {
         const p=readProfile();
-        if (read('pat')) {
-          await sync.setToken(read('pat'));
+        const token=read('pat');
+        if (token) {
+          await sync.setToken(token);
+          if (native.secureAvailable && await native.getToken() !== token) {
+            status='本机没有正确保存 Token，请重新粘贴后保存';
+            return;
+          }
           field('pat').value='';
+          field('pat').removeAttribute('aria-invalid');
         }
         profile=sync.saveConfig(p);
-        status='配置已保存，可测试连接';
+        const present=native.secureAvailable ? !!(await native.getToken()) : !!token;
+        status=present ? '配置已保存，已读取 Token，请测试连接' :
+          native.secureAvailable ? '仓库已保存，尚未读取到 Token。请粘贴完整凭据并再次保存' :
+          '配置已保存。浏览器重开后需重新输入 Token';
+        if (native.secureAvailable && !present) root.querySelector('details').open=true;
         return;
       }
       if (op==='local') {
@@ -197,6 +207,12 @@ function createSyncPanel({ids,native,local,replace,open,close,notify}) {
         status=local().revision===here.revision?'已推送到私有仓库':'已推送开始时的记录，新进度仍在本机';
       }
     } catch (e) {
+      if (e.code==='INVALID_TOKEN') {
+        root.querySelector('details').open=true;
+        status='本机未读取到有效格式的 Token，尚未请求 GitHub。请粘贴完整 Token，保存配置后测试连接。';
+        field('pat').setAttribute('aria-invalid','true');
+        return;
+      }
       const detail=e.code && typeof e.code==='string' ? e.message : '请检查地址、存储权限或存档内容';
       status=syncing ? '云端同步失败。'+(local().safe?'进度已安全存本地。':'请先导出本机进度。')+detail : detail;
       if (syncing) remember('同步失败');
@@ -208,7 +224,7 @@ function createSyncPanel({ids,native,local,replace,open,close,notify}) {
       if (!root.isConnected && status && !document.getElementById('github-panel')) notify(status);
     }
   }
-  return {render,refresh,run,dismiss:()=>{pending=null;}};
+  return {render,refresh,run,isBusy:()=>busy,dismiss:()=>{pending=null;}};
 }
 
 export { createSyncPanel, updateSource };

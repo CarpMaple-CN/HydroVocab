@@ -74,4 +74,97 @@ function updateBases(options = {}) {
   return Array.from(bases);
 }
 
-export { CONFIG, normalizeHttpsBase, updateBases };
+// Offline index only. Dictionary payloads stay outside the shell.
+const EMBEDDED_CATALOG = {
+  "schemaVersion": 1,
+  "catalogVersion": "1.0.0",
+  "defaultBookId": "hydrovocab",
+  "books": [
+    {
+      "id": "hydrovocab",
+      "name": "水文专业英语",
+      "category": "professional",
+      "version": "1",
+      "builtin": true,
+      "path": "data/vocabulary.json",
+      "total": 174,
+      "readingCount": 13,
+      "wordCount": 161,
+      "status": "available"
+    },
+    {
+      "id": "kaoyan-1",
+      "name": "考研英语一",
+      "category": "postgraduate",
+      "version": "1",
+      "builtin": false,
+      "path": "books/kaoyan-1.json",
+      "total": null,
+      "sha256": null,
+      "bytes": null,
+      "status": "pending"
+    },
+    {
+      "id": "kaoyan-2",
+      "name": "考研英语二",
+      "category": "postgraduate",
+      "version": "1",
+      "builtin": false,
+      "path": "books/kaoyan-2.json",
+      "total": null,
+      "sha256": null,
+      "bytes": null,
+      "status": "pending"
+    },
+    {
+      "id": "cet4",
+      "name": "大学英语四级 CET-4",
+      "category": "college",
+      "version": "1",
+      "builtin": false,
+      "path": "books/cet4.json",
+      "total": null,
+      "sha256": null,
+      "bytes": null,
+      "status": "pending"
+    },
+    {
+      "id": "cet6",
+      "name": "大学英语六级 CET-6",
+      "category": "college",
+      "version": "1",
+      "builtin": false,
+      "path": "books/cet6.json",
+      "total": null,
+      "sha256": null,
+      "bytes": null,
+      "status": "pending"
+    },
+    {
+      "id": "ielts",
+      "name": "雅思 IELTS",
+      "category": "international",
+      "version": "1",
+      "builtin": false,
+      "path": "books/ielts.json",
+      "total": null,
+      "sha256": null,
+      "bytes": null,
+      "status": "pending"
+    },
+    {
+      "id": "toefl",
+      "name": "托福 TOEFL",
+      "category": "international",
+      "version": "1",
+      "builtin": false,
+      "path": "books/toefl.json",
+      "total": null,
+      "sha256": null,
+      "bytes": null,
+      "status": "pending"
+    }
+  ]
+};
+
+export { EMBEDDED_CATALOG, CONFIG, normalizeHttpsBase, updateBases };

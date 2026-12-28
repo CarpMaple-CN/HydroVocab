@@ -1,5 +1,5 @@
 /* HydroVocab service worker — app shell + offline vocabulary */
-const CACHE_VERSION = 'hydrovocab-v1.1.0-c3ce976c7cef';
+const CACHE_VERSION = 'hydrovocab-v1.1.0-3b6f892f4c0f';
 const APP_SHELL = [
   './',
   './index.html',

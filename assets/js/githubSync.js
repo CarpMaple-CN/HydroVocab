@@ -2,7 +2,7 @@ import { CONFIG, normalizeHttpsBase } from './config.js';
 import { createNetwork, decodeText } from './network.js';
 import { createNativeBridge } from './native.js';
 import { decode } from './schema.js';
-import { merge } from './storage.js';
+import { merge, bookPreferences } from './storage.js';
 
 const configKey='hydrovocab.github.config.v1';
 const messages={
@@ -50,7 +50,7 @@ function githubConfig(input={}) {
 }
 
 function encodeArchive(data) {
-  const bytes=new TextEncoder().encode(JSON.stringify(data,null,2));
+  const bytes=new TextEncoder().encode(JSON.stringify(data));
   check(bytes.length<=CONFIG.storage.importLimitBytes,'TOO_LARGE');
   const chunks=[];
   for (let i=0;i<bytes.length;i+=16384) chunks.push(String.fromCharCode(...bytes.subarray(i,i+16384)));
@@ -62,7 +62,10 @@ function parseArchive(blob,ids) {
     const raw=atob(blob.content);
     check(raw.length<=CONFIG.storage.importLimitBytes && raw.length===blob.size);
     const json=JSON.parse(decodeText(Uint8Array.from(raw,c=>c.charCodeAt(0))));
-    return decode(json,ids);
+    if(!Object.hasOwn(json,'bookPreferences'))return decode(json,ids);
+    const {bookPreferences:prefs,...archive}=json;
+    check(archive.schemaVersion===2 && archive.app==='HydroVocab');
+    return {...decode(archive,ids),bookPreferences:bookPreferences(prefs)};
   } catch { throw error('INVALID'); }
 }
 function snapshot(local,ids,allowEmpty=false) {
@@ -71,7 +74,8 @@ function snapshot(local,ids,allowEmpty=false) {
     const data=JSON.parse(JSON.stringify({app:'HydroVocab',schemaVersion:2,
       exportedAt:new Date().toISOString(),progress,settings}));
     check(data.settings);
-    decode(data,ids,allowEmpty);
+    data.progress=decode(data,ids,allowEmpty).progress;
+    if(local.bookPreferences!=null)data.bookPreferences=bookPreferences(local.bookPreferences);
     return data;
   } catch { throw error('LOCAL'); }
 }
@@ -80,17 +84,32 @@ function snapshot(local,ids,allowEmpty=false) {
 // Read local state at confirmation time so answers entered during the GET survive.
 function resolvePull(local,remote,strategy,ids) {
   const here=snapshot(local,ids,true);
-  if (strategy==='local') return {progress:here.progress,settings:here.settings};
+  const result=(progress,settings,prefs)=>prefs?{progress,settings,bookPreferences:bookPreferences(prefs)}:{progress,settings};
+  if (strategy==='local') return result(here.progress,here.settings,here.bookPreferences);
   const cloud=decode(remote.progress,ids).progress;
   if (strategy==='cloud') {
     const data=snapshot({progress:cloud,settings:remote.settings ?? here.settings},ids);
-    return {progress:data.progress,settings:data.settings};
+    return result(data.progress,data.settings,remote.bookPreferences??here.bookPreferences);
   }
   check(strategy==='merge','STRATEGY');
   const newer=Date.parse(cloud.updatedAt)>Date.parse(here.progress.updatedAt);
   const progress=merge(here.progress,cloud);
   if (newer) progress.updatedAt=cloud.updatedAt;
-  return {progress,settings:here.settings};
+  const prefs=newestBookPreferences(here.bookPreferences,remote.bookPreferences);
+  return result(progress,here.settings,prefs);
+}
+
+function newestBookPreferences(local,cloud) {
+  if (!cloud) return local;
+  if (!local || Date.parse(cloud.updatedAt)>Date.parse(local.updatedAt)) return cloud;
+  return local;
+}
+
+// Only the primary profile can reuse the existing single Android PAT slot.
+function createPersonalSync(resolver,options) {
+  if (resolver.scope!=='hydrovocab.v22.personal.1' ||
+      typeof resolver.ids?.resolveWordKey!=='function') throw error('CONFIG');
+  return createGithubSync(resolver.ids,options);
 }
 
 function createGithubSync(ids,{network=createNetwork(),native=createNativeBridge(),
@@ -195,6 +214,9 @@ function createGithubSync(ids,{network=createNetwork(),native=createNativeBridge
           if (r.legacy) check(r.legacy===data.progress.items[id]?.legacy,'CONFLICT');
         }
       }
+      if(remote?.bookPreferences && (expected===undefined || !data.bookPreferences)){
+        data.bookPreferences=newestBookPreferences(data.bookPreferences,remote.bookPreferences);
+      }
       const body={message:'HydroVocab backup '+data.exportedAt,branch,content:encodeArchive(data)};
       if (sha) body.sha=sha;
       const saved=await request(path,'FILE',{method:'PUT',body});
@@ -219,4 +241,4 @@ function createGithubSync(ids,{network=createNetwork(),native=createNativeBridge
     resolve:(local,remote,strategy)=>resolvePull(local,remote,strategy,ids)});
 }
 
-export { createGithubSync, githubConfig };
+export { createGithubSync, githubConfig, createPersonalSync };

@@ -1,12 +1,18 @@
+import { createClassPanel } from './classPanel.js';
+import { createDatabase } from './database.js';
 import { esc, clamp, asInt, normalizeLabel, localDateKey, todayKey, dateOffsetKey, weekdayShort, uniqueBy } from './utils.js';
 import { createSpelling, spellingSummary } from './spelling.js';
 import { createAudio } from './audio.js';
 import { freshProgress, rebuild, decode } from './schema.js';
-import { PROGRESS_KEY, createStorage, merge } from './storage.js';
+import { PROGRESS_KEY, createProfileStorage, createStorage, merge } from './storage.js';
 import { scheduler } from './scheduler.js';
 import { statistics } from './statistics.js';
 import { choices, attempt, select, needsRetry, retry, canRate } from './quiz.js';
-import { CONFIG } from './config.js';
+import { createVocabCenter } from './vocabCenter.js';
+import { createVocabDatabase } from './vocabDatabase.js';
+import { createVocabManager } from './vocabManager.js';
+import { createWordProgress } from './wordProgress.js';
+import { CONFIG, EMBEDDED_CATALOG } from './config.js';
 import { createNativeBridge } from './native.js';
 import { createNetwork, decodeText } from './network.js';
 import { createUpdater } from './updater.js';
@@ -14,8 +20,27 @@ import { createSyncPanel, updateSource } from './syncPanel.js';
 
 // Keep the exact signed bytes from the successful mirror. Parsing and
 // serializing the manifest again would invalidate its native signature.
-function androidUpdates(native, plugin) {
-  const transport = createNetwork({customBaseUrl:updateSource()});
+function androidUpdates(native, plugin, report) {
+  let host='';
+  const transport = createNetwork({customBaseUrl:updateSource()},async (url,options)=>{
+    const response=await fetch(url,options);
+    host=new URL(url).hostname;
+    if(!response.ok || !response.body || !/web-update\.zip|vocabulary\.json/.test(url))return response;
+    const label=url.endsWith('.zip')?'前端补丁':'内置词库';
+    report({status:'正在下载'+label});
+    if(typeof TransformStream==='undefined')return response;
+    let received=0;
+    const size=response.headers.get('content-encoding')?0:Number(response.headers.get('content-length'));
+    const body=response.body.pipeThrough(new TransformStream({
+      transform(chunk,controller){
+        received+=chunk.byteLength;
+        if(!options.signal.aborted)report({status:'正在下载'+label+' · '+Math.ceil(received/1024)+' KB'+
+          (size>0?' / '+Math.ceil(size/1024)+' KB':'')});
+        controller.enqueue(chunk);
+      }
+    }));
+    return new Response(body,{headers:response.headers,status:response.status});
+  });
   const proofs = new WeakMap();
   const network = {
     diagnose: transport.diagnose,
@@ -26,7 +51,10 @@ function androidUpdates(native, plugin) {
         if (name === 'version.json' || name === 'version.sig') files.set(name, bytes);
         return bytes;
       });
-      if (files.size === 2) proofs.set(result, files);
+      if (files.size === 2) {
+        proofs.set(result, files);
+        report({host,latest:result.apkVersion,web:result.webVersion});
+      }
       return result;
     })
   };
@@ -55,7 +83,10 @@ function androidUpdates(native, plugin) {
   const native = createNativeBridge();
   const live = native.android && window.Capacitor.isPluginAvailable?.('LiveUpdate')
     ? window.Capacitor.Plugins?.LiveUpdate : null;
-  const updater = native.android ? androidUpdates(native, live) : null;
+  const updates={busy:false,status:'尚未检查',apk:'读取中',latest:'',web:'',host:'',time:''};
+  const updater = native.android ? androidUpdates(native, live, updateStatus) : null;
+  if(native.android)native.appInfo().then(info=>updateStatus({apk:info.version+' ('+info.build+')'}))
+    .catch(()=>updateStatus({apk:'读取失败'}));
   const DATA = updater ? await updater.load() : window.HYDROVOCAB_DATA;
   const APP_VERSION = CONFIG.webVersion;
   const SESSION_SIZE = 20;
@@ -93,15 +124,36 @@ function androidUpdates(native, plugin) {
     return;
   }
 
-  const ITEMS = DATA.items;
-  const ITEMS_BY_ID = new Map(ITEMS.map((item) => [item.id, item]));
-  const SECTIONS = DATA.sections || [];
-  const sectionById = new Map(SECTIONS.map((section) => [section.id, section]));
-  const totalItems = ITEMS.length;
-  const words = ITEMS.filter(item => item.kind !== 'reading');
-  const readings = ITEMS.filter(item => item.kind === 'reading');
+  let ITEMS, ITEMS_BY_ID, SECTIONS, sectionById, totalItems, words, readings, spelling;
+  let bookName, builtinBook, allRows, allIds, browsing=false;
+
   // Keep device preferences outside the strict cross-version archive.
-  const examKey = 'hydrovocab.examMode.v1';
+  // Slot 1 keeps all V2 keys, including the single native backup and GitHub vault.
+  // Each other slot is local only. Freeze the namespace for this page lifetime.
+  const slotKey = 'hydrovocab.localSlot.v1';
+  const slot = Number(localStorage.getItem(slotKey) ?? '1');
+  if (!Number.isInteger(slot) || slot < 1 || slot > 100) throw Error('Invalid local slot');
+  const prefix = slot === 1 ? '' : 'hv.slot.' + slot + '.';
+  const examKey = prefix + 'hydrovocab.examMode.v1';
+  const progressKey = prefix + PROGRESS_KEY;
+  let switching = false;
+  async function switchSlot() {
+    const next = Number(document.getElementById('local-slot')?.value);
+    if (switching || !Number.isInteger(next) || next < 1 || next > 100 || next === slot) return;
+    if (syncPanel?.isBusy() || classroom.busy()) return showToast('请等待同步完成');
+    if (!confirm('切换到档案 ' + next + '？将结束本组练习，已提交的答题记录会保留。')) return;
+    switching = true;
+    try {
+      const state = await store.flush();
+      if (!ui.storageOK || state.conflict || state.local === 'error' || syncPanel?.isBusy() || classroom.busy()) {
+        return showToast('请先等待保存完成并核对本机进度');
+      }
+      localStorage.setItem(slotKey, String(next));
+      if (localStorage.getItem(slotKey) !== String(next)) throw Error();
+      location.reload();
+    } catch { showToast('切换失败，当前档案未清除'); }
+    finally { switching = false; }
+  }
   let examMode = false;
   try { examMode = localStorage.getItem(examKey) === '1'; } catch { /* Session only. */ }
   let previousTab = 'home';
@@ -126,24 +178,113 @@ function androidUpdates(native, plugin) {
   };
 
 
-  const store=createStorage(ITEMS_BY_ID);
+  // Keep legacy progress keys. Book data and display preferences have their own scope.
+  const context={catalog:EMBEDDED_CATALOG,builtin:DATA,
+    channel:slot===1?'personal':'class',profileId:String(slot)};
+  const resolver=createWordProgress(createVocabManager(context));
+  const profile=createProfileStorage(resolver);
+  // A damaged optional filter must never block study or overwrite the saved selection.
+  let preferenceWarning=false;
+  const preferences={
+    scope:profile.scope,
+    selectBook:profile.selectBook,
+    preferences(){
+      try{return profile.preferences();}
+      catch{preferenceWarning=true;return null;}
+    }
+  };
+  const bookDatabase=createVocabDatabase({...context,network:createNetwork({customBaseUrl:updateSource()})});
+  // A failed initial book read must not prevent offline hydro practice.
+  let firstRead=true;
+  const db={...bookDatabase,async restore(){
+    if(!firstRead)return bookDatabase.restore();
+    firstRead=false;
+    try{return await bookDatabase.restore();}
+    catch{
+      return {manager:createVocabManager(context),available:EMBEDDED_CATALOG,skipped:['local']};
+    }
+  }};
+  const store = slot === 1 ? createStorage(resolver.ids) : createStorage(resolver.ids,
+    () => ({
+      getItem: k => localStorage.getItem(prefix + k),
+      setItem: (k,v) => localStorage.setItem(prefix + k,v)
+    }), {
+      progressKey,
+      database: createDatabase(resolver.ids, {
+        factory: () => ({open: (name,version) => indexedDB.open(prefix + name,version)})
+      }),
+      native: {backupAvailable:false}
+    });
   let {progress,settings,error}=await store.initialize();
   ui.storageOK=!error;
-  const syncPanel=createSyncPanel({
-    ids:ITEMS_BY_ID,native,open:openModal,close:closeModal,notify:showToast,replace:replaceData,
+  const syncPanel=slot !== 1 ? null : createSyncPanel({
+    ids:resolver.ids,native,open:openModal,close:closeModal,notify:showToast,replace:replaceData,
     local:()=>{
       const state=store.report();
-      return {progress,settings,revision:state.revision,safe:ui.storageOK && !state.conflict};
+      return {progress,settings,bookPreferences:preferences.preferences(),revision:state.revision,safe:ui.storageOK && !state.conflict};
     }
   });
+  const classroom=createClassPanel({
+    slot,ids:resolver.ids,replace:replaceData,notify:showToast,
+    otherBusy:()=>switching || !!syncPanel?.isBusy(),
+    local:()=>({progress,settings,revision:store.report().revision,
+      safe:ui.storageOK && !store.report().conflict,
+      canReplace:!ui.modalOpen && !ui.session && ['settings','home'].includes(ui.view)})
+  });
   const schedule=(pool=ITEMS,mode=ui.session?.mode)=>scheduler(pool,progress,settings,mode,{examMode});
-  const spelling=createSpelling(words,()=>schedule(words,'spelling'),record);
+  const centerRoot=document.createElement('div');
+  const center=createVocabCenter({
+    db,store:preferences,lookup:key=>resolver.lookup(progress,key),notify:showToast,
+    saveFile:native.filesAvailable?(name,json)=>native.exportFile(name,json):undefined,
+    onChanged(state){
+      applyRange(state);
+      if(ui.view!=='library'||browsing){browsing=false;renderApp();}
+    },
+    onBrowse(state){applyRange(state);browsing=true;renderApp();window.scrollTo(0,0);},
+    onStudy(state){
+      applyRange(center.snapshot());
+      startQuiz('en-zh',null,'library',!!state.readings);
+    }
+  });
+  // Filters restrict targets. Distractors may come from the full active book.
+  function applyRange({manager,bookId,items}){
+    builtinBook=bookId===EMBEDDED_CATALOG.defaultBookId;
+    bookName=manager.list().find(b=>b.id===bookId).name;
+    SECTIONS=builtinBook?DATA.sections:[{id:'book',title:bookName}];
+    sectionById=new Map(SECTIONS.map(s=>[s.id,s]));
+    allRows=resolver.project(manager.items('all')).map(row=>builtinBook?row:{
+      ...row,notes:row.notes||[],examples:row.examples||[],sectionId:'book',
+      sectionTitle:bookName,sections:SECTIONS
+    });
+    allIds=new Map(allRows.map(row=>[row.id,row]));
+    const wanted=new Set(items.map(row=>row.wordKey));
+    words=allRows.filter(row=>wanted.has(row.wordKey));
+    readings=allRows.filter(row=>row.kind==='reading');
+    ITEMS=words;
+    ITEMS_BY_ID=new Map([...words,...readings].map(row=>[row.id,row]));
+    totalItems=ITEMS.length;
+    ui.session=null;
+    ui.library={query:'',filter:'all',section:'all',expanded:null};
+    spelling=createSpelling(words,()=>schedule(words,'spelling'),record);
+  }
+  // Recompute history-dependent filters between sessions, never mid-answer.
+  function refreshRange(){
+    if(ui.session && ui.session.completed<ui.session.target)return;
+    const state=center.snapshot();
+    if(state.items.length!==words.length ||
+       state.items.some((row,i)=>row.wordKey!==words[i].wordKey))applyRange(state);
+  }
+  function scopedProgress(){
+    const active=new Set(ITEMS.map(row=>row.id));
+    return {...progress,history:progress.history.filter(e=>active.has(e.id)),
+      items:Object.fromEntries(Object.entries(progress.items).filter(([id])=>active.has(id)))};
+  }
   const audio=createAudio({notify:message=>showToast(message,4200),
     adapter:native.android ? window.Capacitor.Plugins?.OfflineTTS : null});
   const statusOf=item=>schedule().statusOf(item);
   const isWeak=item=>schedule().isWeak(item);
   const getWeakItems=n=>schedule().getWeakItems(n);
-  const statsApi=()=>statistics(ITEMS,progress,settings,isWeak);
+  const statsApi=()=>statistics(ITEMS,scopedProgress(),settings,isWeak);
   const getStats=()=>statsApi().getStats();
   const getActivity=()=>statsApi().getActivity();
   const getMasteryBuckets=()=>statsApi().getMasteryBuckets();
@@ -152,6 +293,7 @@ function androidUpdates(native, plugin) {
   function persist() {
     try {
       const warning=store.save(progress,settings);
+      classroom.dirty();
       ui.storageOK=true;
       if (warning) showToast('进度已保存，快照失败，请导出备份');
     } catch {
@@ -243,9 +385,10 @@ function androidUpdates(native, plugin) {
   /* ————— Session ————— */
   function startQuiz(mode, focusId, from, reading = false) {
     if (!Object.hasOwn(MODES,mode)) return;
+    if(!focusId)refreshRange();
     if (focusId) reading = ITEMS_BY_ID.get(focusId)?.kind === 'reading';
     const pool = reading ? readings : words;
-    if (!pool.length) return;
+    if (!pool.length) {navigate('library');return showToast('当前范围没有可练习词条，请调整筛选');}
     const session = {
       mode,
       reading,
@@ -296,7 +439,11 @@ function androidUpdates(native, plugin) {
     session.recentIds.push(item.id);
     session.usedIds.push(item.id);
     if (session.recentIds.length > 10) session.recentIds = session.recentIds.slice(-10);
-    const optionData = session.mode === 'zh-en' ? choices(ITEMS,ITEMS_BY_ID,item) : null;
+    const optionData = session.mode === 'zh-en' ? choices(allRows,allIds,item) : null;
+    if(optionData && optionData.options.length<2){
+      session.mode='en-zh';
+      showToast('缺少可区分的选项，本组改为英译汉自测');
+    }
     session.current = {
       itemId: item.id,
       revealed: false,
@@ -381,21 +528,22 @@ function androidUpdates(native, plugin) {
     if (ui.view === 'quiz' && !ui.session) ui.view = 'home';
     document.body.dataset.view = ui.view;
     const updateBar = document.getElementById('updateBar');
-    if (updateBar) updateBar.hidden = ui.view !== 'home';
+    if (updateBar) updateBar.hidden = !['settings','home'].includes(ui.view);
     updateChrome();
     let markup = '';
     if (ui.view === 'home') markup = renderHome();
     else if (ui.view === 'quiz') markup = renderQuiz();
-    else if (ui.view === 'library') markup = renderLibrary();
+    else if (ui.view === 'library') markup = browsing ? '<button class="button button-secondary" data-nav="library">返回词库中心</button>'+renderLibrary() : '';
     else if (ui.view === 'spelling') markup = renderSpelling();
     else if (ui.view === 'settings') markup = renderSettings();
     else if (ui.view === 'progress') markup = renderProgress();
     else markup = renderHome();
     main.innerHTML = markup;
-    if (ui.view==='settings') syncPanel.refresh();
+    if (ui.view==='settings') {updateStatus({});syncPanel?.refresh();classroom.refresh();}
     updateChrome();
     if (ui.view === 'library') {
-      renderLibraryResults();
+      if(browsing) renderLibraryResults();
+      else {main.append(centerRoot);center.refresh();}
     }
     if (ui.view === 'quiz') {
       // Keep controls outside the transformed swipe card so fixed positioning
@@ -421,7 +569,7 @@ function androidUpdates(native, plugin) {
 
   function updateDocumentTitle() {
     const titles = {
-      home: 'HydroVocab · 水文专业英语 3 日突击',
+      home: 'HydroVocab · 词汇学习',
       quiz: '学习中 · HydroVocab',
       library: '词库 · HydroVocab',
       spelling: '拼写 · HydroVocab',
@@ -556,14 +704,14 @@ function androidUpdates(native, plugin) {
     return `<div class="page view">
       <section class="hero">
         <div class="hero-copy">
-          <span class="eyebrow">3 天冲刺 · 水文专业英语</span>
-          <h1>今天，再记 <em>${settings.dailyGoal}</em> 个<br>专业词汇</h1>
+          <span class="eyebrow">档案 ${slot} · ${esc(bookName)}</span>
+          <h1>今天，再记 <em>${settings.dailyGoal}</em> 个<br>词汇</h1>
           <p class="hero-desc">${MODES['en-zh'].instruction}。作答前不显示释义与解析，错词和犹豫词会优先回到你面前。</p>
           <div class="hero-actions">
             ${
               canResume
                 ? `<button class="button button-primary" type="button" data-action="resume-quiz">${icon('bolt', 18)}继续本组 · ${session.completed}/${session.target}</button>`
-                : `<button class="button button-primary" type="button" data-action="start" data-mode="en-zh">${icon('bolt', 18)}开始英译汉 · ${SESSION_SIZE} 词</button>`
+                : `<button class="button button-primary" type="button" data-action="start" data-mode="en-zh">${icon('bolt', 18)}开始英译汉 · ${Math.min(words.length,SESSION_SIZE)} 词</button>`
             }
             <button class="button button-ghost" type="button" data-action="start" data-mode="zh-en">汉译英</button>
           </div>
@@ -580,7 +728,7 @@ function androidUpdates(native, plugin) {
           </div>
           <div class="hero-progress-copy">
             <strong>今日已练 ${stats.todayCount} / ${settings.dailyGoal} 词</strong>
-            <span>每组 ${SESSION_SIZE} 词 · 约 4 分钟</span>
+            <span>每组 ${Math.min(words.length,SESSION_SIZE)} 词 · 约 4 分钟</span>
             <div class="hero-bars" aria-hidden="true">${todayBars}</div>
           </div>
         </div>
@@ -615,7 +763,7 @@ function androidUpdates(native, plugin) {
             <span class="eyebrow">Choose a mode</span>
             <h2>今天练哪一种？</h2>
           </div>
-          <span class="section-hint">每组 ${SESSION_SIZE} 词</span>
+          <span class="section-hint">每组 ${Math.min(words.length,SESSION_SIZE)} 词</span>
         </div>
         ${modeCards}
       </section>
@@ -672,7 +820,7 @@ function androidUpdates(native, plugin) {
 
       ${installBanner}
 
-      <section class="exam-strip">
+      <section class="exam-strip" ${builtinBook?"":"hidden"}>
         <span class="eyebrow">考试构成 · 第 13 页</span>
         <p><strong>成绩构成</strong> · ${esc(DATA.meta.exam.composition || '平时成绩 45%；期末成绩 55%')}</p>
         <p>${esc(DATA.meta.exam.scope || '英译汉、汉译英、句子与段落翻译、英文简答和看图描述。')}</p>
@@ -988,7 +1136,7 @@ function androidUpdates(native, plugin) {
     const stats = getStats();
     return `<div class="library-page view">
       <section class="library-hero">
-        <h1>课程词库</h1>
+        <h1>${esc(bookName)}</h1>
         <p>共 ${totalItems} 条 · 支持中英文搜索，点开可看音标、释义与课堂笔记</p>
         <div class="library-hero-stats">
           <div><strong>${stats.seen}</strong><span>已复习</span></div>
@@ -1201,6 +1349,7 @@ function androidUpdates(native, plugin) {
 
   /* ————— Rendering: progress ————— */
   function renderSpelling() {
+    if(!words.length)return '<button class="button button-secondary" data-nav="library">当前范围无单词，返回词库中心</button>';
     const {item,index,total,answer:spellingAnswer,result} = spelling.current();
     if (!item) return '<p>暂无可练习的单词。</p>';
     const spellingChecked = !!result, right = result?.right;
@@ -1218,7 +1367,7 @@ function androidUpdates(native, plugin) {
         ${spellingChecked && !right ? '<button class="button button-secondary" type="button" data-action="spell-retry">重拼本词（不重复计分）</button>' : ''}
       </form>
       ${spellingChecked ? audioButton(item) : ''}
-      <p>${spellingSummary(progress)} · 本词掌握度 ${state?.mastery.spelling ?? 0}/5</p>
+      <p>${spellingSummary(scopedProgress())} · 本词掌握度 ${state?.mastery.spelling ?? 0}/5</p>
       <p>${!ui.storageOK ? '写入失败，请导出进度' : due ? '下次拼写复习 · '+new Date(due).toLocaleString('zh-CN') : '首次提交后安排复习'}</p>
     </section>`;
   }
@@ -1285,7 +1434,7 @@ function androidUpdates(native, plugin) {
         <section class="panel panel-pad">
           <div class="panel-head">
             <div><h3>近 7 天练习</h3><p>按反馈次数统计</p></div>
-            <span class="mini-tag">${progress.history.length} 次</span>
+            <span class="mini-tag">${scopedProgress().history.length} 次</span>
           </div>
           <div class="chart" aria-label="近七天学习次数图表">
             ${activity
@@ -1306,13 +1455,13 @@ function androidUpdates(native, plugin) {
           <div><h3>掌握度分布</h3><p>“认识”会升级，“模糊 / 不认识”会降级</p></div>
           <span class="mini-tag">${stats.masteryPercent}%</span>
         </div>
-        <p class="storage-note">自评熟悉度 ${stats.familiarity}（认识占比）<br>选择题首次正确率 ${stats.accuracy}（${stats.correct}/${stats.attempts}）<br>${spellingSummary(progress)}<br>英译汉已掌握 ${stats.en} 词 · 汉译英已掌握 ${stats.zh} 词<br>综合掌握按两方向较低等级计算，均达 4 级算已掌握。</p>
+        <p class="storage-note">自评熟悉度 ${stats.familiarity}（认识占比）<br>选择题首次正确率 ${stats.accuracy}（${stats.correct}/${stats.attempts}）<br>${spellingSummary(scopedProgress())}<br>英译汉已掌握 ${stats.en} 词 · 汉译英已掌握 ${stats.zh} 词<br>综合掌握按两方向较低等级计算，均达 4 级算已掌握。</p>
         <div class="mastery-bars">
           ${buckets
             .map(
               (bucket) => `<div class="mastery-row">
                 <span>${bucket.label}</span>
-                <div class="mastery-track"><i style="width:${Math.round((bucket.value / totalItems) * 100)}%"></i></div>
+                <div class="mastery-track"><i style="width:${Math.round((bucket.value / Math.max(1,totalItems)) * 100)}%"></i></div>
                 <b>${bucket.value}</b>
               </div>`,
             )
@@ -1326,6 +1475,40 @@ function androidUpdates(native, plugin) {
     </div>`;
   }
 
+  function updateStatus(fields){
+    Object.assign(updates,fields);
+    const output=document.getElementById('software-status');
+    if(!output)return;
+    output.textContent=[
+      '本机 APK '+updates.apk+' · 前端 '+APP_VERSION,
+      updates.latest?'线上 APK '+updates.latest+' · 前端 '+updates.web:'',
+      updates.host?'已验证线路 '+updates.host:'',
+      updates.time?'上次检查 '+updates.time:'',
+      updates.status
+    ].filter(Boolean).join('\n');
+    document.getElementById('software-check').disabled=updates.busy;
+  }
+
+  async function checkSoftware(){
+    if(!updater||updates.busy)return;
+    if(!ui.storageOK||store.report().conflict)return updateStatus({status:'请先导出并核对本地存档'});
+    updateStatus({busy:true,status:'正在检查更新…',host:'',web:'',latest:''});
+    try{
+      const result=await updater.check();
+      const labels={
+        current:'已是最新版本',disabled:'当前安装包未配置更新公钥',
+        offline:'更新检查失败，继续使用本地资源',
+        'apk-required':'发现新版 APK，请下载后覆盖安装，下载进度见系统通知',
+        'web-available':'发现前端更新，暂未下载成功，请重试',
+        'web-staged':'补丁已验证，点击下方按钮应用更新',
+        'vocabulary-updated':'内置词库已更新，下次打开生效'
+      };
+      updateStatus({status:labels[result.state]||'更新检查未完成'});
+      offerUpdate(result);
+    }catch{updateStatus({status:'检查失败，继续使用本地资源'});}
+    finally{updateStatus({busy:false,time:new Date().toLocaleString('zh-CN')});}
+  }
+
   function renderSettings() {
     const state = store.report();
     const saved = state.lastBackupAt ? new Date(state.lastBackupAt).toLocaleString('zh-CN') : '暂无';
@@ -1334,10 +1517,30 @@ function androidUpdates(native, plugin) {
     return `<div class="progress-page view">
       <section class="panel panel-pad">
         <div class="panel-head"><h1>设置与存档</h1><button class="button button-secondary" data-nav="progress">学习进度</button></div>
-        <p>已存档 ${state.studied} 词 · 共 ${totalItems} 词</p>
+        <button class="button button-primary" data-action="import-book">导入词库</button><p>当前档案已学 ${state.studied} 词 · 当前范围 ${totalItems} 词</p>
         <p>上次自动备份 · ${esc(saved)}</p>
       </section>
-      ${syncPanel.render()}
+      <section class="panel panel-pad">
+        <h3>当前本地档案 ${slot}</h3>
+        <p>1 号保留原进度与 GitHub 配置。其他档案仅保存在本机，请定期导出。切换无需密码，请勿与陌生人共用设备。</p>
+        <div class="modal-actions">
+          <select id="local-slot" aria-label="选择本地档案" style="min-height:48px;background:var(--surface);color:var(--ink)">
+            ${Array.from({length:100},(_,i)=>`<option value="${i+1}" ${i+1===slot?'selected':''}>档案 ${i+1}</option>`).join('')}
+          </select>
+          <button class="button button-secondary" data-action="switch-slot">切换档案</button>
+        </div>
+      </section>
+      ${updater?`<section class="panel panel-pad">
+        <div class="panel-head"><h3>软件更新</h3></div>
+        <p id="software-status" role="status" style="white-space:pre-line;overflow-wrap:anywhere"></p>
+        <button id="software-check" class="button button-primary" style="min-height:48px" data-action="check-software">检查软件更新</button>
+        <details><summary style="padding:14px 0">2.2.0 更新日志</summary>
+          <p>新增词库中心、六本考试词书、跨词书进度和分层筛选。支持导入 JSON、CSV、TXT 及独立档案。</p>
+        </details>
+        <button class="button button-secondary" style="min-height:48px" data-action="check-books">检查词库更新</button>
+      </section>`:''}
+      ${classroom.render()}
+      ${syncPanel?.render() ?? ''}
       <div class="progress-grid">
         <section class="panel panel-pad">
           <div class="panel-head">
@@ -1353,7 +1556,7 @@ function androidUpdates(native, plugin) {
           <div class="switch-row" style="border-top:1px solid var(--line)">
             <div class="switch-copy">
               <strong>每日目标</strong>
-              <span>当前 ${settings.dailyGoal} 词 / 天 · 每组 ${SESSION_SIZE} 词</span>
+              <span>当前 ${settings.dailyGoal} 词 / 天 · 每组 ${Math.min(words.length,SESSION_SIZE)} 词</span>
             </div>
             <div class="segmented" role="group" aria-label="每日目标词数">
               ${GOAL_OPTIONS.map(
@@ -1384,18 +1587,18 @@ function androidUpdates(native, plugin) {
           </div>
           <input id="importFile" type="file" accept="application/json,.json" hidden>
           <button class="button button-secondary" data-action="snapshots">恢复本地快照</button>
-          <div class="storage-note">${storeNote}<br>存储键：<code>${PROGRESS_KEY}</code></div>
+          <div class="storage-note">${storeNote}<br>存储键：<code>${progressKey}</code></div>
         </section>
       </div>
 
-      <section class="exam-strip">
+      <section class="exam-strip" ${builtinBook?"":"hidden"}>
         <span class="eyebrow">考试信息 · 来自笔记第 13 页</span>
         <p><strong>成绩构成：</strong>${esc(DATA.meta.exam.composition || '平时成绩 45%，期末成绩 55%')}</p>
         <p><strong>期末题型：</strong>${esc(DATA.meta.exam.finalItems || '词汇翻译、句子翻译、段落翻译、英文简答、看图描述')}</p>
         <p><strong>考查范围：</strong>${esc(DATA.meta.exam.scope || '英译汉、汉译英；部分来自课文，部分来自科技论文。')}</p>
       </section>
 
-      <section class="panel panel-pad">
+      <section class="panel panel-pad" ${builtinBook?"":"hidden"}>
         <div class="panel-head"><div><h3>关于词库</h3><p>数据来源与音标说明</p></div><span class="mini-tag">${totalItems} 条</span></div>
         <p style="color:var(--muted);font-size:11px;line-height:1.75">${esc(DATA.meta.notice)}</p>
         <p style="color:var(--muted-2);font-size:10px;line-height:1.7;margin-top:6px">音标来源：${esc(DATA.meta.phoneticCredit)}。释义、笔记、章节均取自你提供的课程整理资料。</p>
@@ -1438,6 +1641,8 @@ function androidUpdates(native, plugin) {
 
   /* ————— Chrome / nav / interactions ————— */
   function navigate(view) {
+    refreshRange();
+    if(view==='library') browsing=false;
     if (view === 'study') {
       if (ui.session && ui.session.completed < ui.session.target) resumeQuiz();
       else startQuiz('en-zh');
@@ -1559,7 +1764,7 @@ function androidUpdates(native, plugin) {
 
   function closeModal() {
     if (!ui.modalOpen) return;
-    syncPanel.dismiss();
+    syncPanel?.dismiss();
     ui.modalOpen = false;
     document.body.classList.remove('modal-open');
     modalRoot.innerHTML = '';
@@ -1740,7 +1945,7 @@ function androidUpdates(native, plugin) {
   }
   function previewImport(text) {
     try {
-      openImportConfirm(decode(JSON.parse(text.replace(/^\uFEFF/,'')),ITEMS_BY_ID));
+      openImportConfirm(decode(JSON.parse(text.replace(/^\uFEFF/,'')),resolver.ids));
     } catch (err) { showToast(err instanceof SyntaxError?'JSON 格式错误':err.message); }
   }
   async function importFile(file) {
@@ -1998,8 +2203,21 @@ function androidUpdates(native, plugin) {
       if (!actionTarget) return;
       const action = actionTarget.dataset.action;
       switch (action) {
+        case 'check-software': void checkSoftware();break;
+        case 'check-books':
+          navigate('library');
+          centerRoot.querySelector('[data-vc=refresh]')?.click();
+          break;
+        case 'import-book': center.pick();break;
+        case 'switch-slot':
+          void switchSlot();
+          break;
+        case 'class-sync':
+          void classroom.run(actionTarget.dataset.op);
+          break;
         case 'sync':
-          void syncPanel.run(actionTarget.dataset.sync);
+          if (classroom.active() || classroom.busy()) return showToast('使用 GitHub 前请先退出班级同步');
+          if (!switching) void syncPanel?.run(actionTarget.dataset.sync);
           break;
         case 'listen':
           listen(actionTarget);
@@ -2141,7 +2359,7 @@ function androidUpdates(native, plugin) {
 
     window.addEventListener('storage', (event) => {
 
-      if (event.key===PROGRESS_KEY || event.key===null) {
+      if (event.key===progressKey || event.key===null) {
         if (!ui.storageOK) return;
         ({progress,settings,error}=store.load());
         ui.storageOK=!error;
@@ -2175,6 +2393,8 @@ function androidUpdates(native, plugin) {
       const app = window.Capacitor.Plugins.App;
       let lastBack = 0;
       const onBack = () => {
+        if(center.closePreview())return;
+        if(ui.view==='library'&&browsing&&!ui.modalOpen)return navigate('library');
         if (ui.modalOpen) return closeModal();
         if (ui.view === 'quiz') return exitQuiz();
         if (ui.view !== 'home') {
@@ -2205,8 +2425,8 @@ function androidUpdates(native, plugin) {
       renderApp();
     }
     setTimeout(() => {
-      if (ui.isSingleFile && ui.storageOK) {
-        showToast('离线模式已就绪，可直接断网使用', 2600);
+      if (!preferenceWarning && !native.android && ui.isSingleFile && ui.storageOK && navigator.onLine) {
+        showToast('本地词库已就绪，断网也可学习', 2600);
       }
     }, 700);
   }
@@ -2215,9 +2435,10 @@ function androidUpdates(native, plugin) {
     if (result.vocabulary) showToast('词库已更新，下次启动生效');
     const apk = result.state === 'apk-required';
     if (!apk && result.state !== 'web-staged') return;
+    document.getElementById('updateBar')?.remove();
     const bar = document.createElement('aside');
     bar.id = 'updateBar';
-    bar.hidden = ui.view !== 'home';
+    bar.hidden = !['settings','home'].includes(ui.view);
     bar.style.cssText = 'position:fixed;bottom:calc(84px + env(safe-area-inset-bottom,0px));left:4%;right:4%;z-index:90;display:flex;flex-wrap:wrap;gap:6px;background:#075766;color:white;padding:10px;border-radius:16px';
     function action(label, handler, href) {
       const el = document.createElement(href ? 'a' : 'button');
@@ -2235,7 +2456,7 @@ function androidUpdates(native, plugin) {
       result.urls.forEach((url, i) => action(i ? '镜像 ' + i : '下载 APK ' + result.version, null, url));
     } else {
       const apply = action('发现新版本 ' + result.webVersion + '，点击应用更新', async () => {
-        const blocked = () => ui.view !== 'home' || ui.modalOpen || pickingDocument ||
+        const blocked = () => !['home','settings'].includes(ui.view) || ui.modalOpen || pickingDocument || switching || classroom.busy() || syncPanel?.isBusy() ||
           (ui.session && ui.session.completed < ui.session.target);
         if (blocked()) return showToast('请先结束本组练习并关闭弹窗');
         apply.disabled = true;
@@ -2256,7 +2477,10 @@ function androidUpdates(native, plugin) {
     document.body.append(bar);
   }
 
+  await center.mount(centerRoot);
+  applyRange(center.snapshot());
   init();
+  if(preferenceWarning)showToast('无法读取词书筛选，已显示全部词汇。学习进度保留。',4200);
   // An unconfirmed trial is discarded by Android after 20 seconds.
   if (updater && ui.storageOK && !store.report().conflict) {
     if (live && main.childElementCount) {
@@ -2267,7 +2491,7 @@ function androidUpdates(native, plugin) {
         if (err?.code !== 'NOT_READY') return;
       }
     }
-    updater.check().then(offerUpdate).catch(() => {});
+    void checkSoftware();
   }
 })().catch(() => {
   const root = document.getElementById('main');

@@ -61,6 +61,7 @@ function createNetwork(options = {}, fetcher = globalThis.fetch.bind(globalThis)
   const bases = updateBases(options);
   const timeout = CONFIG.updates.timeoutMs;
   const limits = new Map([
+    ['catalog.json', 262144], ['catalog.sig', 2048],
     ['version.json', 65536], ['version.sig', 2048],
     ['vocabulary.json', 12 * 1024 * 1024], ['web-update.zip', 32 * 1024 * 1024]
   ]);
@@ -69,9 +70,11 @@ function createNetwork(options = {}, fetcher = globalThis.fetch.bind(globalThis)
   function attempt(base, validate) {
     return deadline(timeout, async signal => {
       async function get(name) {
-        if (!limits.has(name)) throw failure('UNKNOWN_RESOURCE');
+        const limit = limits.get(name) ?? (typeof name === 'string' &&
+          /^books\/[a-z][a-z0-9-]{0,63}\.json$/.test(name) ? 12 * 1024 * 1024 : 0);
+        if (!limit) throw failure('UNKNOWN_RESOURCE');
         const response = await fetcher(base + '/' + name, {...policy, signal});
-        return bytes(response, limits.get(name));
+        return bytes(response, limit);
       }
       return validate(get);
     });

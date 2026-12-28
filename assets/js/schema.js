@@ -118,8 +118,18 @@ function decode(input, ids, allowEmpty=false) {
   // V1.1 stored a null placeholder on every item. Only accept that legacy
   // shape for a complete pre-spelling archive, never a partially erased plan.
   const unscheduled = !old && Object.values(p.items).every(r => r?.fsrs === null);
+  // Only explicit multi-book resolvers accept portable word keys.
+  // Legacy callers retain their strict allowlist and original event IDs.
+  const aliases=new Map();
   for (const [id,r] of Object.entries(p.items)) {
-    check(!['__proto__','prototype','constructor'].includes(id) && ids.has(id),'包含未知词条');
+    check(!['__proto__','prototype','constructor'].includes(id),'包含未知词条');
+    if (!old && id.startsWith('wk:') && typeof ids.resolveWordKey==='function') {
+      const target=ids.resolveWordKey(id.slice(3));
+      check(target===id || (typeof target==='string' && /^hv-\d{3,}$/.test(target) && ids.has(target)),
+        '无效的跨词书进度键');
+      check(r?.legacy===null,'旧版累计记录必须保留原始编号');
+      if (target!==id) aliases.set(id,target);
+    } else check(ids.has(id),'包含未知词条');
     if (old) validateLegacy(r);
     else {
       fields(r,'seen lastRating lastSeen mastery streak selfAssessment objective legacy fsrs');
@@ -145,7 +155,7 @@ function decode(input, ids, allowEmpty=false) {
   const used=new Set();
   for (const e of p.history) {
     fields(e,'id mode rating at'+(old?'':' eventId firstAttemptCorrect retryCount'));
-    check(typeof e.id === 'string' && ids.has(e.id) && Object.hasOwn(p.items,e.id));
+    check(typeof e.id === 'string' && Object.hasOwn(p.items,e.id));
     check(['en-zh','zh-en'].includes(e.mode) || (!old && !unscheduled && e.mode === 'spelling'));
     integer(e.at,8640000000000000);
     if (old) { check(ratings.includes(e.rating)); continue; }
@@ -184,6 +194,18 @@ function decode(input, ids, allowEmpty=false) {
     }
   }
   check(allowEmpty || Object.values(progress.items).some(r=>r.seen>0),'不能导入空进度');
+  // A newer builtin vocabulary may now include a formerly external word.
+  // Validate both records before unifying them. Replay events once in order,
+  // preserving original V1 totals, retries and timestamps without mutating input.
+  if (aliases.size) {
+    const items={...progress.items};
+    for (const [from,to] of aliases) {
+      items[to] ??= items[from];
+      delete items[from];
+    }
+    const history=progress.history.map(e=>aliases.has(e.id)?{...e,id:aliases.get(e.id)}:e);
+    return {progress:rebuild({...progress,items,history}),settings};
+  }
   return {progress,settings};
 }
 
@@ -212,8 +234,9 @@ function validateArchive(record, ids) {
   // Normalize all replicas identically in memory. The next regular save writes
   // the derived plans without inventing a new commit during startup.
   const {progress} = decode(record.progress, ids, true);
-  if (Object.values(record.progress.items).every(r => r.fsrs === null) &&
-      Object.values(progress.items).some(r => r.fsrs !== null)) record.progress = progress;
+  if (Object.keys(record.progress.items).some(id=>!Object.hasOwn(progress.items,id)) ||
+      (Object.values(record.progress.items).every(r => r.fsrs === null) &&
+       Object.values(progress.items).some(r => r.fsrs !== null))) record.progress = progress;
   return record;
 }
 

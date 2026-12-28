@@ -76,107 +76,6 @@ const ESCAPE_MAP = {
 return { esc, clamp, asInt, normalizeLabel, localDateKey, todayKey, dateOffsetKey, weekdayShort, shuffle, uniqueBy };
 
 })();
-const mod_quiz = (() => {
-const { uniqueBy, shuffle, normalizeLabel } = mod_utils;
-
-function choices(ITEMS,ITEMS_BY_ID,item) {
-  function buildOptions(item) {
-    const isReading = item.kind === 'reading';
-    const correctText = isReading ? item.zh : item.en;
-    const correctLabel = normalizeLabel(correctText);
-    const correctZh = normalizeLabel(item.zh);
-    const selected = [];
-    const usedLabels = new Set([correctLabel]);
-
-    const confusableItems = (item.confusables || [])
-      .map((id) => ITEMS_BY_ID.get(id))
-      .filter(Boolean);
-
-    const ordered = uniqueBy(
-      [
-        ...shuffle(confusableItems.slice(0, 5)),
-        ...shuffle(
-          ITEMS.filter(
-            (other) =>
-              other.id !== item.id &&
-              other.group === item.group &&
-              (other.kind === 'reading') === isReading,
-          ),
-        ),
-        ...shuffle(ITEMS.filter((other) => (other.kind === 'reading') === isReading)),
-      ],
-      (other) => other.id,
-    );
-
-    function addCandidate(candidate) {
-      if (selected.length >= 3) return;
-      if (!candidate || candidate.id === item.id) return;
-      if ((candidate.kind === 'reading') !== isReading) return;
-      const label = isReading ? candidate.zh : candidate.en;
-      const normalized = normalizeLabel(label);
-      if (!normalized || usedLabels.has(normalized)) return;
-      if (normalizeLabel(candidate.zh) === correctZh) return;
-      const correctEnLabel = normalizeLabel(item.en);
-      const candidateEnLabel = normalizeLabel(candidate.en);
-      if (
-        !isReading &&
-        (correctEnLabel.includes(candidateEnLabel) ||
-          candidateEnLabel.includes(correctEnLabel))
-      ) {
-        return;
-      }
-      usedLabels.add(normalized);
-      selected.push({
-        id: candidate.id,
-        text: label,
-        correct: false,
-      });
-    }
-
-    for (const candidate of ordered) addCandidate(candidate);
-
-    const options = [{ id: item.id, text: correctText, correct: true }, ...selected];
-    const shuffled = shuffle(options);
-    return {
-      options: shuffled,
-      answerIndex: shuffled.findIndex((option) => option.correct),
-    };
-  }
-
-  return buildOptions(item);
-}
-
-function attempt(id,mode,firstAttemptCorrect=null,rating=null) {
-  const eventId=Array.from(crypto.getRandomValues(new Uint32Array(4))).join('-');
-  return {eventId,id,mode,firstAttemptCorrect,rating,retryCount:0,at:Date.now()};
-}
-function select(c,index) {
-  if (c.selected!==null || !Number.isInteger(index) || !c.options[index]) return false;
-  c.selected=index;
-  c.revealed=true;
-  if (!c.event) c.event=attempt(c.itemId,'zh-en',c.options[index].correct);
-  else c.event.retryCount++;
-  return true;
-}
-function needsRetry(c) {
-  return c?.event?.firstAttemptCorrect===false && !c.options[c.selected]?.correct;
-}
-function retry(c) {
-  if (!needsRetry(c) || !c.revealed) return;
-  c.options=shuffle(c.options);
-  c.answerIndex=c.options.findIndex(o=>o.correct);
-  c.selected=null;
-  c.revealed=false;
-}
-function canRate(c,mode,rating) {
-  if (!c?.revealed || !['known','fuzzy','unknown'].includes(rating)) return false;
-  if (mode==='en-zh') return true;
-  return !!c.event && !needsRetry(c) && (c.event.firstAttemptCorrect || rating!=='known');
-}
-
-return { choices, attempt, select, needsRetry, retry, canRate };
-
-})();
 const mod_scheduler = (() => {
 const { clamp } = mod_utils;
 
@@ -350,191 +249,6 @@ function scheduler(ITEMS, progress, settings, mode, {examMode = false, clock = D
 return { direction, level, applyEvent, scheduler, objectiveStats };
 
 })();
-const mod_spelling = (() => {
-const { attempt } = mod_quiz;
-const { objectiveStats } = mod_scheduler;
-
-const normalize = text => text.trim().toLowerCase();
-
-// Align letters so one missing character does not mark the whole suffix wrong.
-function compareSpelling(expected, answer) {
-  const target = Array.from(normalize(expected));
-  const typed = Array.from(normalize(answer));
-  const rows = Array.from({length:target.length+1}, () => new Uint32Array(typed.length+1));
-  for (let i=0; i<=target.length; i++) rows[i][0]=i;
-  for (let j=0; j<=typed.length; j++) rows[0][j]=j;
-  for (let i=1; i<=target.length; i++) {
-    for (let j=1; j<=typed.length; j++) {
-      rows[i][j] = Math.min(rows[i-1][j]+1, rows[i][j-1]+1,
-        rows[i-1][j-1]+Number(target[i-1]!==typed[j-1]));
-    }
-  }
-  const letters=[];
-  let i=target.length, j=typed.length;
-  while (i || j) {
-    if (i && j && target[i-1]===typed[j-1]) {
-      letters.push({text:typed[--j],wrong:false});
-      i--;
-    } else if (i && rows[i][j]===rows[i-1][j]+1) {
-      letters.push({text:'＿',wrong:true});
-      i--;
-    } else {
-      if (!j || rows[i][j]!==rows[i][j-1]+1) i--;
-      const ch=typed[--j];
-      letters.push({text:ch===' ' ? '␣' : ch,wrong:true});
-    }
-  }
-  return {right:rows[target.length][typed.length]===0,letters:letters.reverse()};
-}
-
-function spellingSummary(progress) {
-  const {accuracy,correct,attempts}=objectiveStats(progress,'spelling');
-  const ratio=accuracy===null ? '暂无数据' : Math.round(accuracy*100)+'%';
-  return '拼写首次正确率 '+ratio+'（'+correct+'/'+attempts+'）';
-}
-
-// One event per card. Retry edits that event, never the original verdict.
-function createSpelling(items, getScheduler, record) {
-  const used=new Set();
-  let item=null, event=null, result=null, answer='';
-  function current() {
-    if (!item) item=getScheduler().drawItem(used);
-    return {item,answer,result,index:used.size+1,total:items.length};
-  }
-  function clearCard() {
-    item=null;
-    event=null;
-    result=null;
-    answer='';
-  }
-  function submit(value) {
-    if (!item || result || !normalize(value)) return false;
-    answer=value;
-    result=compareSpelling(item.en,answer);
-    if (!event) event=attempt(item.id,'spelling',result.right);
-    else event.retryCount++;
-    record(event);
-    return true;
-  }
-  function next() {
-    if (!result) return;
-    used.add(item.id);
-    if (used.size>=items.length) used.clear();
-    clearCard();
-  }
-  function retryWord() {
-    if (result && !result.right) {
-      result=null;
-      answer='';
-    }
-  }
-  return {current,submit,next,retryWord,
-    draft(value) { if (!result) answer=value; },
-    reset() { used.clear(); clearCard(); }};
-}
-
-return { createSpelling, spellingSummary, compareSpelling };
-
-})();
-const mod_audio = (() => {
-// Use a device-local English voice only. A future Capacitor adapter may
-// implement speakOffline({text,lang,rate}) and stop(), with no network fallback.
-const readings = new Map([
-  ['0.1','zero point one'], ['0.01','zero point zero one'],
-  ['10.35','ten point three five'], ['1/2','one half'],
-  ['1/3','one third'], ['1/4','one quarter'],
-  ['3%','three percent'], ['0.2%','zero point two percent'],
-  ['X²','X squared'], ['y³','Y cubed'], ['aⁿ','A to the power of N'],
-  ['³√a','the cube root of A'], ['ⁿ√a','the nth root of A']
-]);
-
-function speechText(item) {
-  if (!item?.en) return '';
-  const en = item.en.trim();
-  if (item.kind === 'reading') {
-    return readings.get(en) || (item.zh || '').split(/[;；]/)[0].trim();
-  }
-  return en.replace(/\s*\(=\s*et cetera\)/i, '')
-    .replace(/^etc\.$/i,'et cetera').replace(/^lb \(.*\)$/i,'pound')
-    .replace(/^vs\.$/i,'versus').replace(/^i\.e\.$/i,'I E').replace(/^e\.g\.$/i,'E G')
-    .replace(/\bTDS\b/g,'T D S').replace(/\s+[=/]\s+/g, ', ')
-    .replace(/[()]/g,' ').replace(/\.{3}/g,'').replace(/\s+/g,' ').trim();
-}
-
-function createAudio({host=globalThis, adapter=null, notify=()=>{}}={}) {
-  let active=null;
-  function stop() {
-    const job=active;
-    if (!job) return;
-    active=null;
-    clearTimeout(job.timer);
-    job.detach?.();
-    try {
-      if (job.native) Promise.resolve(adapter.stop()).catch(()=>{});
-      else if (job.utterance) job.synth.cancel();
-    } catch { /* A detached WebView may already have released its engine. */ }
-    job.state(false);
-  }
-  function play(item, state=()=>{}) {
-    const text=speechText(item);
-    const toggle=active && active.id===item?.id;
-    stop();
-    if (toggle || !text) return;
-    const job=active={id:item.id,state};
-    state(true);
-    function finish(message) {
-      if (job!==active) return;
-      stop();
-      if (message) notify(message);
-    }
-    function fallback() {
-      if (job!==active || job.native) return;
-      job.detach?.();
-      clearTimeout(job.timer);
-      if (typeof adapter?.speakOffline !== 'function' || typeof adapter.stop !== 'function') {
-        finish('没有可用的离线英语语音，请检查系统语音包或更换支持朗读的浏览器');
-        return;
-      }
-      job.native=true;
-      job.timer=setTimeout(()=>finish('朗读超时，请检查系统语音设置'),20000);
-      Promise.resolve().then(()=>{
-        if (active===job) return adapter.speakOffline({text,lang:'en-US',rate:0.9});
-      }).then(()=>finish(),()=>finish('离线朗读失败，请检查英语语音包'));
-    }
-    function speak() {
-      if (active!==job || job.native || job.utterance) return;
-      try {
-        const voices=job.synth.getVoices().filter(v=>v.localService===true && /^en([-_]|$)/i.test(v.lang));
-        const voice=voices.find(v=>/^en[-_]US$/i.test(v.lang)) || voices.find(v=>v.default) || voices[0];
-        if (!voice) return;
-        clearTimeout(job.timer);
-        job.detach?.();
-        const u=job.utterance=new host.SpeechSynthesisUtterance(text);
-        u.voice=voice;
-        u.lang=voice.lang;
-        u.rate=0.9;
-        u.onend=()=>{ if (!job.native) finish(); };
-        u.onerror=fallback;
-        job.timer=setTimeout(()=>finish('朗读超时，请检查系统语音设置'),20000);
-        job.synth.speak(u);
-      } catch { fallback(); }
-    }
-    try {
-      job.synth=host.speechSynthesis;
-      if (!job.synth?.speak || !host.SpeechSynthesisUtterance) return fallback();
-      // Chromium can return an empty list until voiceschanged fires.
-      job.timer=setTimeout(fallback,1500);
-      job.detach=()=>job.synth.removeEventListener?.('voiceschanged',speak);
-      job.synth.addEventListener?.('voiceschanged',speak);
-      speak();
-    } catch { fallback(); }
-  }
-  return {play,stop};
-}
-
-return { createAudio, speechText };
-
-})();
 const mod_schema = (() => {
 const { applyEvent } = mod_scheduler;
 
@@ -656,8 +370,18 @@ function decode(input, ids, allowEmpty=false) {
   // V1.1 stored a null placeholder on every item. Only accept that legacy
   // shape for a complete pre-spelling archive, never a partially erased plan.
   const unscheduled = !old && Object.values(p.items).every(r => r?.fsrs === null);
+  // Only explicit multi-book resolvers accept portable word keys.
+  // Legacy callers retain their strict allowlist and original event IDs.
+  const aliases=new Map();
   for (const [id,r] of Object.entries(p.items)) {
-    check(!['__proto__','prototype','constructor'].includes(id) && ids.has(id),'包含未知词条');
+    check(!['__proto__','prototype','constructor'].includes(id),'包含未知词条');
+    if (!old && id.startsWith('wk:') && typeof ids.resolveWordKey==='function') {
+      const target=ids.resolveWordKey(id.slice(3));
+      check(target===id || (typeof target==='string' && /^hv-\d{3,}$/.test(target) && ids.has(target)),
+        '无效的跨词书进度键');
+      check(r?.legacy===null,'旧版累计记录必须保留原始编号');
+      if (target!==id) aliases.set(id,target);
+    } else check(ids.has(id),'包含未知词条');
     if (old) validateLegacy(r);
     else {
       fields(r,'seen lastRating lastSeen mastery streak selfAssessment objective legacy fsrs');
@@ -683,7 +407,7 @@ function decode(input, ids, allowEmpty=false) {
   const used=new Set();
   for (const e of p.history) {
     fields(e,'id mode rating at'+(old?'':' eventId firstAttemptCorrect retryCount'));
-    check(typeof e.id === 'string' && ids.has(e.id) && Object.hasOwn(p.items,e.id));
+    check(typeof e.id === 'string' && Object.hasOwn(p.items,e.id));
     check(['en-zh','zh-en'].includes(e.mode) || (!old && !unscheduled && e.mode === 'spelling'));
     integer(e.at,8640000000000000);
     if (old) { check(ratings.includes(e.rating)); continue; }
@@ -722,6 +446,18 @@ function decode(input, ids, allowEmpty=false) {
     }
   }
   check(allowEmpty || Object.values(progress.items).some(r=>r.seen>0),'不能导入空进度');
+  // A newer builtin vocabulary may now include a formerly external word.
+  // Validate both records before unifying them. Replay events once in order,
+  // preserving original V1 totals, retries and timestamps without mutating input.
+  if (aliases.size) {
+    const items={...progress.items};
+    for (const [from,to] of aliases) {
+      items[to] ??= items[from];
+      delete items[from];
+    }
+    const history=progress.history.map(e=>aliases.has(e.id)?{...e,id:aliases.get(e.id)}:e);
+    return {progress:rebuild({...progress,items,history}),settings};
+  }
   return {progress,settings};
 }
 
@@ -750,8 +486,9 @@ function validateArchive(record, ids) {
   // Normalize all replicas identically in memory. The next regular save writes
   // the derived plans without inventing a new commit during startup.
   const {progress} = decode(record.progress, ids, true);
-  if (Object.values(record.progress.items).every(r => r.fsrs === null) &&
-      Object.values(progress.items).some(r => r.fsrs !== null)) record.progress = progress;
+  if (Object.keys(record.progress.items).some(id=>!Object.hasOwn(progress.items,id)) ||
+      (Object.values(record.progress.items).every(r => r.fsrs === null) &&
+       Object.values(progress.items).some(r => r.fsrs !== null))) record.progress = progress;
   return record;
 }
 
@@ -856,7 +593,100 @@ function updateBases(options = {}) {
   return Array.from(bases);
 }
 
-return { CONFIG, normalizeHttpsBase, updateBases };
+// Offline index only. Dictionary payloads stay outside the shell.
+const EMBEDDED_CATALOG = {
+  "schemaVersion": 1,
+  "catalogVersion": "1.0.0",
+  "defaultBookId": "hydrovocab",
+  "books": [
+    {
+      "id": "hydrovocab",
+      "name": "水文专业英语",
+      "category": "professional",
+      "version": "1",
+      "builtin": true,
+      "path": "data/vocabulary.json",
+      "total": 174,
+      "readingCount": 13,
+      "wordCount": 161,
+      "status": "available"
+    },
+    {
+      "id": "kaoyan-1",
+      "name": "考研英语一",
+      "category": "postgraduate",
+      "version": "1",
+      "builtin": false,
+      "path": "books/kaoyan-1.json",
+      "total": null,
+      "sha256": null,
+      "bytes": null,
+      "status": "pending"
+    },
+    {
+      "id": "kaoyan-2",
+      "name": "考研英语二",
+      "category": "postgraduate",
+      "version": "1",
+      "builtin": false,
+      "path": "books/kaoyan-2.json",
+      "total": null,
+      "sha256": null,
+      "bytes": null,
+      "status": "pending"
+    },
+    {
+      "id": "cet4",
+      "name": "大学英语四级 CET-4",
+      "category": "college",
+      "version": "1",
+      "builtin": false,
+      "path": "books/cet4.json",
+      "total": null,
+      "sha256": null,
+      "bytes": null,
+      "status": "pending"
+    },
+    {
+      "id": "cet6",
+      "name": "大学英语六级 CET-6",
+      "category": "college",
+      "version": "1",
+      "builtin": false,
+      "path": "books/cet6.json",
+      "total": null,
+      "sha256": null,
+      "bytes": null,
+      "status": "pending"
+    },
+    {
+      "id": "ielts",
+      "name": "雅思 IELTS",
+      "category": "international",
+      "version": "1",
+      "builtin": false,
+      "path": "books/ielts.json",
+      "total": null,
+      "sha256": null,
+      "bytes": null,
+      "status": "pending"
+    },
+    {
+      "id": "toefl",
+      "name": "托福 TOEFL",
+      "category": "international",
+      "version": "1",
+      "builtin": false,
+      "path": "books/toefl.json",
+      "total": null,
+      "sha256": null,
+      "bytes": null,
+      "status": "pending"
+    }
+  ]
+};
+
+return { EMBEDDED_CATALOG, CONFIG, normalizeHttpsBase, updateBases };
 
 })();
 const mod_database = (() => {
@@ -1377,7 +1207,7 @@ function createStorage(ids, access = () => globalThis.localStorage, options = {}
         }
         // Existing V1.1 pages already reload on a storage notification.
         if (!locked && best !== initial && typeof window !== 'undefined' && typeof StorageEvent === 'function') {
-          window.dispatchEvent(new StorageEvent('storage', {key: PROGRESS_KEY, newValue: raw}));
+          window.dispatchEvent(new StorageEvent('storage', {key: options.progressKey ?? PROGRESS_KEY, newValue: raw}));
         }
       }
     }
@@ -1459,7 +1289,550 @@ function createStorage(ids, access = () => globalThis.localStorage, options = {}
   }
   return {load, save, snapshots, initialize, flush, saveDurable, report, inspect: () => db.inspect()};
 }
-return { PROGRESS_KEY, createStorage, merge };
+
+// The original Android backup and GitHub vault belong only to personal slot 1.
+// Other namespaces cannot fall through to the primary local keys or database.
+function createProfileStorage(resolver,{access=()=>globalThis.localStorage,
+    factory=()=>globalThis.indexedDB,native}={}) {
+  const {scope,ids}=resolver;
+  if (!/^hydrovocab\.v22\.(guest|personal|class)\.[A-Za-z0-9_-]{1,80}$/.test(scope) ||
+      typeof ids?.resolveWordKey!=='function') throw Error('档案标识无效');
+  const primary=scope==='hydrovocab.v22.personal.1';
+  const prefix=primary?'':scope+'.';
+  const scoped=()=>({
+    getItem:key=>access().getItem(prefix+key),
+    setItem:(key,value)=>access().setItem(prefix+key,value)
+  });
+  const database=createDatabase(ids,{factory:()=>({
+    open:(name,version)=>factory().open(prefix+name,version)
+  })});
+  const progressKey=prefix+PROGRESS_KEY;
+  const store=createStorage(ids,scoped,{database,progressKey,
+    native:primary?native:{backupAvailable:false}});
+  const key=scope+'.bookPreferences';
+  function preferences(){
+    const value=access().getItem(key);
+    return value===null?null:bookPreferences(JSON.parse(value));
+  }
+  function selectBook({bookId,tags=[],unmastered=false,wrong=false,due=false}){
+    const value=bookPreferences({bookId,tags,unmastered,wrong,due,updatedAt:iso()});
+    return savePreferences(value);
+  }
+  // Remote preferences are applied only after the caller confirms a pull.
+  function savePreferences(value){
+    const checked=bookPreferences(value);
+    const raw=JSON.stringify(checked);
+    access().setItem(key,raw);
+    if(access().getItem(key)!==raw)throw Error('词书设置保存失败');
+    return checked;
+  }
+  return Object.freeze({...store,scope,progressKey,preferences,selectBook,savePreferences});
+}
+
+// Strict, bounded metadata only. No definitions, display names or credentials.
+function bookPreferences(input){
+  const fields=['bookId','tags','unmastered','wrong','due','updatedAt'];
+  const validTags=['syllabus','high_frequency','polysemy','confusable','professional',
+    'phrase','reading','custom'];
+  if (!input || typeof input!=='object' || Array.isArray(input) ||
+      Object.keys(input).length!==fields.length || !fields.every(k=>Object.hasOwn(input,k)) ||
+      typeof input.bookId!=='string' || !/^[a-z][a-z0-9-]{0,63}$/.test(input.bookId) ||
+      !Array.isArray(input.tags) || input.tags.length>validTags.length ||
+      !input.tags.every(t=>validTags.includes(t)) || new Set(input.tags).size!==input.tags.length ||
+      !['unmastered','wrong','due'].every(k=>typeof input[k]==='boolean') ||
+      typeof input.updatedAt!=='string' || !Number.isFinite(Date.parse(input.updatedAt)) ||
+      new Date(input.updatedAt).toISOString()!==input.updatedAt) throw Error('词书设置格式错误');
+  const {bookId,tags,unmastered,wrong,due,updatedAt}=input;
+  return {bookId,tags:[...tags],unmastered,wrong,due,updatedAt};
+}
+return { PROGRESS_KEY, createStorage, merge, createProfileStorage, bookPreferences };
+
+})();
+const mod_classPanel = (() => {
+const { decode } = mod_schema;
+const { merge, bookPreferences } = mod_storage;
+
+// Pin the verified service at build time. Never accept an endpoint from a link.
+const classOrigin = 'https://hydrovocab-class.hydrovocab-carpmaple.workers.dev';
+function createClassPanel({slot,ids,local,replace,notify,otherBusy,profileStore=null}) {
+  // Preserve the legacy slot path until the caller opts in to profile storage.
+  if(profileStore && (profileStore.scope!=='hydrovocab.v22.class.'+slot ||
+      typeof ids.resolveWordKey!=='function'))throw Error('班级档案与存储空间不匹配');
+  function readPrefs(){
+    const value=profileStore?.preferences();
+    return value==null?null:bookPreferences(value);
+  }
+  function acceptPrefs(remote){
+    if(!profileStore || remote===undefined)return;
+    const prefs=bookPreferences(remote);
+    const current=readPrefs();
+    if(!current || prefs.updatedAt>=current.updatedAt)profileStore.savePreferences(prefs);
+  }
+  const binding='hydrovocab.class.owner.'+slot;
+  const codePattern=/^[0-9a-f]{32}$/;
+  let session=null, busy=false, timer, status='', pending=false, delay=30000;
+  // Only the session is persisted. Recovery codes never enter the vault.
+  const cap=globalThis.Capacitor;
+  const vault=cap?.isNativePlatform?.() && cap.getPlatform?.()==='android' &&
+    cap.isPluginAvailable?.('SecureStorage') ? cap.Plugins?.SecureStorage : null;
+  const remember=!!vault && ['get','set','remove'].every(op=>typeof vault[op+'ClassSession']==='function');
+  async function credential(op,token){
+    let timeout;
+    try{
+      return await Promise.race([vault[op+'ClassSession']({slot,token}),
+        new Promise((_,reject)=>{timeout=setTimeout(reject,5000);})]);
+    }catch{throw Object.assign(Error(),{vault:true});}
+    finally{clearTimeout(timeout);}
+  }
+  async function restore(){
+    if(!remember || !classOrigin || !localStorage.getItem(binding))return;
+    busy=true;
+    try{
+      const raw=(await credential('get')).token;
+      if(!raw)return;
+      const saved=JSON.parse(raw);
+      if(saved.origin!==classOrigin || saved.id!==localStorage.getItem(binding) ||
+        !codePattern.test(saved.id) || !/^[a-f0-9]{64}$/.test(saved.token) ||
+        !Number.isSafeInteger(saved.expires) || saved.expires<=Date.now()){
+        await credential('remove');
+        say('登录已过期或档案不匹配，请使用恢复码');
+        return;
+      }
+      session=saved;
+      say('已恢复本机登录，等待核对云端进度');
+      schedule(500);
+    }catch{say('无法读取本机登录信息，请使用恢复码');}
+    finally{busy=false;refresh();}
+  }
+  const panel=()=>document.getElementById('class-panel');
+  const button=(op,label)=>`<button type="button" class="button button-secondary" style="min-height:48px" data-action="class-sync" data-op="${op}">${label}</button>`;
+  function render(){
+    return `<section class="panel panel-pad" id="class-panel"><h3>班级存档 · 档案 ${slot}</h3>
+      <p data-info role="status"></p><div class="modal-actions" data-controls></div>
+      <p class="storage-note">恢复码相当于钥匙，请保存在个人密码管理器中。${remember?'本机加密保留登录，使用共享设备请主动退出。':'关闭应用后需重新验证。'}切换档案不会删除原进度。</p></section>`;
+  }
+  function refresh(){
+    const root=panel();
+    if(!root)return;
+    root.querySelector('[data-info]').textContent=!classOrigin?'班级服务尚未开通，仍可在本机学习。':
+      (session?'学习编号 '+session.id.slice(0,10)+' · ':'')+(status||'未登录');
+    root.querySelector('[data-controls]').innerHTML=!classOrigin?'':busy?'请稍候…':session?
+      button('sync','立即同步')+button('logout','退出登录'):
+      button('join','使用邀请码')+button('recover','恢复账号');
+  }
+  function say(message){status=message;refresh();}
+  async function request(path,key,body){
+    const c=new AbortController();
+    const timeout=setTimeout(()=>c.abort(),8000);
+    try {
+      const res=await fetch(classOrigin+'/'+path,{method:path==='session'?'DELETE':path==='archive'&&!body?'GET':path==='archive'?'PUT':'POST',
+        headers:{Authorization:'Bearer '+key,'Content-Type':'application/json'},signal:c.signal,
+        redirect:'error',credentials:'omit',cache:'no-store',referrerPolicy:'no-referrer',
+        body:body?JSON.stringify(body):undefined});
+      if(!res.ok) throw Object.assign(Error(),{status:res.status});
+      return await res.json();
+    } finally {clearTimeout(timeout);}
+  }
+  function schedule(ms=30000){
+    if(!session||timer)return;
+    timer=setTimeout(()=>{timer=null;void run('auto');},ms);
+  }
+  function dirty(){pending=true;if(session){say('有本地记录待同步');schedule();}}
+  function check(ok){if(!ok)throw Object.assign(Error(),{status:422});}
+  async function login(op){
+    const known=localStorage.getItem(binding);
+    if(known&&op==='join')return say('此档案已绑定，请使用恢复码或切换到空档案。');
+    const raw=prompt(op==='join'?'输入一次性班级邀请码':'输入个人恢复码');
+    if(!raw)return;
+    const key=raw.replace(/[\s-]/g,'').toLowerCase();
+    if(!codePattern.test(key))return say('请输入 32 位十六进制码');
+    let body;
+    if(op==='join'){
+      const recovery=Array.from(crypto.getRandomValues(new Uint8Array(16)),v=>v.toString(16).padStart(2,'0')).join('');
+      const saved=prompt('请复制并安全保存个人恢复码，保存后点确定。若网络中断，可用此码恢复。',recovery);
+      if(saved!==recovery||!confirm('确认已保存恢复码？邀请码仅可使用一次。'))return;
+      body={recovery};
+    }
+    const next=await request(op,key,body);
+    check(codePattern.test(next.id)&&/^[0-9a-f]{64}$/.test(next.token));
+    const owner=localStorage.getItem(binding);
+    if((owner&&owner!==next.id)||(!owner&&Object.keys(local().progress.items).length&&
+      !confirm('确认档案 '+slot+' 的记录属于当前账号？将合并已有记录，并在登录期间自动同步。'))){
+      await request('session',next.token);
+      return say('未绑定，请切换到自己的档案。');
+    }
+    localStorage.setItem(binding,next.id);
+    check(Number.isSafeInteger(next.expires)&&next.expires>Date.now());
+    if(remember){
+      const raw=JSON.stringify({origin:classOrigin,id:next.id,token:next.token,expires:next.expires});
+      await credential('set',raw);
+      if((await credential('get')).token!==raw)throw Object.assign(Error(),{vault:true});
+    }
+    session=next;
+  }
+  async function sync(){
+    const me=session;
+    const safe=()=>local().safe&&!otherBusy()&&localStorage.getItem(binding)===me.id;
+    if(!safe())return say('请先核对本地存档或等待其他操作完成');
+    const remote=await request('archive',me.token);
+    check(remote.id===me.id&&Number.isSafeInteger(remote.revision));
+    if(!safe())return say('同步已暂停，请核对档案');
+    const here=local();
+    let cloud,remotePrefs;
+    try{
+      cloud=remote.archive?decode(remote.archive,ids):null;
+      remotePrefs=profileStore && remote.bookPreferences!==undefined ?
+        bookPreferences(remote.bookPreferences):null;
+    }catch{check(false);}
+    const empty=!Object.keys(here.progress.items).length;
+    if(empty&&!cloud){pending=false;return say('已连接，首次答题后自动同步');}
+    let progress;
+    try{progress=cloud?merge(here.progress,cloud.progress):here.progress;}
+    catch{check(false);}
+    const settings=empty?cloud.settings:here.settings;
+    const changed=(a,b)=>JSON.stringify([a.history,a.items])!==JSON.stringify([b.history,b.items]);
+    if(cloud&&changed(progress,here.progress)){
+      if(!here.canReplace){schedule();return say('有云端记录，结束练习后再合并');}
+      check(replace(progress,settings,'已备份并合并班级存档'));
+    }
+    if(!safe())return say('档案状态已改变，请重新同步');
+    if(remotePrefs)acceptPrefs(remotePrefs);
+    const prefs=readPrefs();
+    const prefsChanged=prefs && (!remotePrefs || prefs.updatedAt>remotePrefs.updatedAt);
+    const start=local();
+    if(prefsChanged||!cloud||changed(progress,cloud.progress)||JSON.stringify(settings)!==JSON.stringify(cloud.settings)){
+      const archive={app:'HydroVocab',schemaVersion:2,exportedAt:new Date().toISOString(),progress,settings};
+      const result=await request('archive',me.token,{id:me.id,revision:remote.revision,archive,bookPreferences:prefs??undefined});
+      check(result.id===me.id&&result.revision===remote.revision+1);
+      if(!safe())return say('档案状态已改变，请重新核对同步结果');
+      if(prefs)check(result.bookPreferences!==undefined);
+      acceptPrefs(result.bookPreferences);
+      const confirmed=decode(result.archive,ids);
+      check(!changed(confirmed.progress,progress));
+    }
+    delay=30000;
+    pending=local().revision!==start.revision || readPrefs()?.updatedAt!==prefs?.updatedAt;
+    if(pending)dirty();else say('已同步 · '+new Date().toLocaleTimeString());
+  }
+  async function run(op){
+    if(!classOrigin||busy||otherBusy()){if(op==='auto')schedule();return;}
+    busy=true;refresh();
+    try{
+      if(op==='logout'){
+        if(pending&&!confirm('仍有未同步记录，确定退出并保留本机进度？'))return;
+        if(remember)await credential('remove');
+        const old=session;session=null;clearTimeout(timer);timer=null;
+        await request('session',old.token);
+        return say('已退出，本机记录保留');
+      }
+      if(!session&&['join','recover'].includes(op))await login(op);
+      if(session){say('正在同步');await sync();}
+    }catch(e){
+      if(e.vault)say('安全存储操作未确认，请勿将设备交给他人，请重试');
+      else if(op==='logout')say('本机已退出，云端会话撤销未确认');
+      else if(e.status===401){
+        if(remember && session)await credential('remove').catch(()=>{});
+        session=null;say('邀请码已使用、恢复码错误或会话过期，请重新验证');}
+      else if(e.status===413){pending=true;say('存档超过云端容量限制，请先导出本地备份');}
+      else if(e.status===422||e.status===403){pending=true;say('存档或权限检查失败，请导出本地备份并核对');}
+      else if(session){pending=true;say('暂未同步，将自动重试');schedule(delay);delay=Math.min(delay*2,300000);}
+      else say('连接未确认，请检查网络。若已保存恢复码，请先尝试恢复。');
+      if(!panel())notify(status);
+    }finally{busy=false;refresh();}
+  }
+  void restore().catch(()=>say('无法读取档案绑定'));
+  window.addEventListener('online',()=>{if(session){clearTimeout(timer);timer=null;schedule(500);}});
+  document.addEventListener('visibilitychange',()=>{if(session&&!document.hidden)schedule(1000);});
+  return {render,refresh,run,dirty,busy:()=>busy,active:()=>!!session};
+}
+return { createClassPanel };
+
+
+})();
+const mod_quiz = (() => {
+const { uniqueBy, shuffle, normalizeLabel } = mod_utils;
+
+function choices(ITEMS,ITEMS_BY_ID,item) {
+  function buildOptions(item) {
+    const isReading = item.kind === 'reading';
+    const correctText = isReading ? item.zh : item.en;
+    const correctLabel = normalizeLabel(correctText);
+    const correctZh = normalizeLabel(item.zh);
+    const selected = [];
+    const usedLabels = new Set([correctLabel]);
+
+    const confusableItems = (item.confusables || [])
+      .map((id) => ITEMS_BY_ID.get(id))
+      .filter(Boolean);
+
+    const ordered = uniqueBy(
+      [
+        ...shuffle(confusableItems.slice(0, 5)),
+        ...shuffle(
+          ITEMS.filter(
+            (other) =>
+              other.id !== item.id &&
+              other.group === item.group &&
+              (other.kind === 'reading') === isReading,
+          ),
+        ),
+        ...shuffle(ITEMS.filter((other) => (other.kind === 'reading') === isReading)),
+      ],
+      (other) => other.id,
+    );
+
+    function addCandidate(candidate) {
+      if (selected.length >= 3) return;
+      if (!candidate || candidate.id === item.id) return;
+      if ((candidate.kind === 'reading') !== isReading) return;
+      const label = isReading ? candidate.zh : candidate.en;
+      const normalized = normalizeLabel(label);
+      if (!normalized || usedLabels.has(normalized)) return;
+      if (normalizeLabel(candidate.zh) === correctZh) return;
+      const correctEnLabel = normalizeLabel(item.en);
+      const candidateEnLabel = normalizeLabel(candidate.en);
+      if (
+        !isReading &&
+        (correctEnLabel.includes(candidateEnLabel) ||
+          candidateEnLabel.includes(correctEnLabel))
+      ) {
+        return;
+      }
+      usedLabels.add(normalized);
+      selected.push({
+        id: candidate.id,
+        text: label,
+        correct: false,
+      });
+    }
+
+    for (const candidate of ordered) addCandidate(candidate);
+
+    const options = [{ id: item.id, text: correctText, correct: true }, ...selected];
+    const shuffled = shuffle(options);
+    return {
+      options: shuffled,
+      answerIndex: shuffled.findIndex((option) => option.correct),
+    };
+  }
+
+  return buildOptions(item);
+}
+
+function attempt(id,mode,firstAttemptCorrect=null,rating=null) {
+  const eventId=Array.from(crypto.getRandomValues(new Uint32Array(4))).join('-');
+  return {eventId,id,mode,firstAttemptCorrect,rating,retryCount:0,at:Date.now()};
+}
+function select(c,index) {
+  if (c.selected!==null || !Number.isInteger(index) || !c.options[index]) return false;
+  c.selected=index;
+  c.revealed=true;
+  if (!c.event) c.event=attempt(c.itemId,'zh-en',c.options[index].correct);
+  else c.event.retryCount++;
+  return true;
+}
+function needsRetry(c) {
+  return c?.event?.firstAttemptCorrect===false && !c.options[c.selected]?.correct;
+}
+function retry(c) {
+  if (!needsRetry(c) || !c.revealed) return;
+  c.options=shuffle(c.options);
+  c.answerIndex=c.options.findIndex(o=>o.correct);
+  c.selected=null;
+  c.revealed=false;
+}
+function canRate(c,mode,rating) {
+  if (!c?.revealed || !['known','fuzzy','unknown'].includes(rating)) return false;
+  if (mode==='en-zh') return true;
+  return !!c.event && !needsRetry(c) && (c.event.firstAttemptCorrect || rating!=='known');
+}
+
+return { choices, attempt, select, needsRetry, retry, canRate };
+
+})();
+const mod_spelling = (() => {
+const { attempt } = mod_quiz;
+const { objectiveStats } = mod_scheduler;
+
+const normalize = text => text.trim().toLowerCase();
+
+// Align letters so one missing character does not mark the whole suffix wrong.
+function compareSpelling(expected, answer) {
+  const target = Array.from(normalize(expected));
+  const typed = Array.from(normalize(answer));
+  const rows = Array.from({length:target.length+1}, () => new Uint32Array(typed.length+1));
+  for (let i=0; i<=target.length; i++) rows[i][0]=i;
+  for (let j=0; j<=typed.length; j++) rows[0][j]=j;
+  for (let i=1; i<=target.length; i++) {
+    for (let j=1; j<=typed.length; j++) {
+      rows[i][j] = Math.min(rows[i-1][j]+1, rows[i][j-1]+1,
+        rows[i-1][j-1]+Number(target[i-1]!==typed[j-1]));
+    }
+  }
+  const letters=[];
+  let i=target.length, j=typed.length;
+  while (i || j) {
+    if (i && j && target[i-1]===typed[j-1]) {
+      letters.push({text:typed[--j],wrong:false});
+      i--;
+    } else if (i && rows[i][j]===rows[i-1][j]+1) {
+      letters.push({text:'＿',wrong:true});
+      i--;
+    } else {
+      if (!j || rows[i][j]!==rows[i][j-1]+1) i--;
+      const ch=typed[--j];
+      letters.push({text:ch===' ' ? '␣' : ch,wrong:true});
+    }
+  }
+  return {right:rows[target.length][typed.length]===0,letters:letters.reverse()};
+}
+
+function spellingSummary(progress) {
+  const {accuracy,correct,attempts}=objectiveStats(progress,'spelling');
+  const ratio=accuracy===null ? '暂无数据' : Math.round(accuracy*100)+'%';
+  return '拼写首次正确率 '+ratio+'（'+correct+'/'+attempts+'）';
+}
+
+// One event per card. Retry edits that event, never the original verdict.
+function createSpelling(items, getScheduler, record) {
+  const used=new Set();
+  let item=null, event=null, result=null, answer='';
+  function current() {
+    if (!item) item=getScheduler().drawItem(used);
+    return {item,answer,result,index:used.size+1,total:items.length};
+  }
+  function clearCard() {
+    item=null;
+    event=null;
+    result=null;
+    answer='';
+  }
+  function submit(value) {
+    if (!item || result || !normalize(value)) return false;
+    answer=value;
+    result=compareSpelling(item.en,answer);
+    if (!event) event=attempt(item.id,'spelling',result.right);
+    else event.retryCount++;
+    record(event);
+    return true;
+  }
+  function next() {
+    if (!result) return;
+    used.add(item.id);
+    if (used.size>=items.length) used.clear();
+    clearCard();
+  }
+  function retryWord() {
+    if (result && !result.right) {
+      result=null;
+      answer='';
+    }
+  }
+  return {current,submit,next,retryWord,
+    draft(value) { if (!result) answer=value; },
+    reset() { used.clear(); clearCard(); }};
+}
+
+return { createSpelling, spellingSummary, compareSpelling };
+
+})();
+const mod_audio = (() => {
+// Use a device-local English voice only. A future Capacitor adapter may
+// implement speakOffline({text,lang,rate}) and stop(), with no network fallback.
+const readings = new Map([
+  ['0.1','zero point one'], ['0.01','zero point zero one'],
+  ['10.35','ten point three five'], ['1/2','one half'],
+  ['1/3','one third'], ['1/4','one quarter'],
+  ['3%','three percent'], ['0.2%','zero point two percent'],
+  ['X²','X squared'], ['y³','Y cubed'], ['aⁿ','A to the power of N'],
+  ['³√a','the cube root of A'], ['ⁿ√a','the nth root of A']
+]);
+
+function speechText(item) {
+  if (!item?.en) return '';
+  const en = item.en.trim();
+  if (item.kind === 'reading') {
+    return readings.get(en) || (item.zh || '').split(/[;；]/)[0].trim();
+  }
+  return en.replace(/\s*\(=\s*et cetera\)/i, '')
+    .replace(/^etc\.$/i,'et cetera').replace(/^lb \(.*\)$/i,'pound')
+    .replace(/^vs\.$/i,'versus').replace(/^i\.e\.$/i,'I E').replace(/^e\.g\.$/i,'E G')
+    .replace(/\bTDS\b/g,'T D S').replace(/\s+[=/]\s+/g, ', ')
+    .replace(/[()]/g,' ').replace(/\.{3}/g,'').replace(/\s+/g,' ').trim();
+}
+
+function createAudio({host=globalThis, adapter=null, notify=()=>{}}={}) {
+  let active=null;
+  function stop() {
+    const job=active;
+    if (!job) return;
+    active=null;
+    clearTimeout(job.timer);
+    job.detach?.();
+    try {
+      if (job.native) Promise.resolve(adapter.stop()).catch(()=>{});
+      else if (job.utterance) job.synth.cancel();
+    } catch { /* A detached WebView may already have released its engine. */ }
+    job.state(false);
+  }
+  function play(item, state=()=>{}) {
+    const text=speechText(item);
+    const toggle=active && active.id===item?.id;
+    stop();
+    if (toggle || !text) return;
+    const job=active={id:item.id,state};
+    state(true);
+    function finish(message) {
+      if (job!==active) return;
+      stop();
+      if (message) notify(message);
+    }
+    function fallback() {
+      if (job!==active || job.native) return;
+      job.detach?.();
+      clearTimeout(job.timer);
+      if (typeof adapter?.speakOffline !== 'function' || typeof adapter.stop !== 'function') {
+        finish('没有可用的离线英语语音，请检查系统语音包或更换支持朗读的浏览器');
+        return;
+      }
+      job.native=true;
+      job.timer=setTimeout(()=>finish('朗读超时，请检查系统语音设置'),20000);
+      Promise.resolve().then(()=>{
+        if (active===job) return adapter.speakOffline({text,lang:'en-US',rate:0.9});
+      }).then(()=>finish(),()=>finish('离线朗读失败，请检查英语语音包'));
+    }
+    function speak() {
+      if (active!==job || job.native || job.utterance) return;
+      try {
+        const voices=job.synth.getVoices().filter(v=>v.localService===true && /^en([-_]|$)/i.test(v.lang));
+        const voice=voices.find(v=>/^en[-_]US$/i.test(v.lang)) || voices.find(v=>v.default) || voices[0];
+        if (!voice) return;
+        clearTimeout(job.timer);
+        job.detach?.();
+        const u=job.utterance=new host.SpeechSynthesisUtterance(text);
+        u.voice=voice;
+        u.lang=voice.lang;
+        u.rate=0.9;
+        u.onend=()=>{ if (!job.native) finish(); };
+        u.onerror=fallback;
+        job.timer=setTimeout(()=>finish('朗读超时，请检查系统语音设置'),20000);
+        job.synth.speak(u);
+      } catch { fallback(); }
+    }
+    try {
+      job.synth=host.speechSynthesis;
+      if (!job.synth?.speak || !host.SpeechSynthesisUtterance) return fallback();
+      // Chromium can return an empty list until voiceschanged fires.
+      job.timer=setTimeout(fallback,1500);
+      job.detach=()=>job.synth.removeEventListener?.('voiceschanged',speak);
+      job.synth.addEventListener?.('voiceschanged',speak);
+      speak();
+    } catch { fallback(); }
+  }
+  return {play,stop};
+}
+
+return { createAudio, speechText };
 
 })();
 const mod_statistics = (() => {
@@ -1591,6 +1964,544 @@ function statistics(ITEMS,progress,settings,isWeak) {
 return { metrics, statistics };
 
 })();
+const mod_vocabManager = (() => {
+// One manager per local profile. No network, storage writes or global active user.
+const builtinId = 'hydrovocab';
+const keyPattern = /^[a-z][a-z0-9-]{0,63}$/;
+const textField = (s, limit) => typeof s === 'string' && s.trim().length > 0 &&
+  s.length <= limit && !/[\u0000-\u001f\u007f]/u.test(s);
+function ensureBook(ok, code) {
+  if (!ok) throw Object.assign(new Error(code), {code});
+}
+
+function wordKey(en, kind = 'word', caseSensitive = false) {
+  ensureBook(typeof en === 'string', 'INVALID_EN');
+  // NFC preserves superscripts and roots. NFKC would turn X² into X2.
+  const value = en.normalize('NFC').trim().replace(/\s+/gu, ' ');
+  ensureBook(textField(value, 256), 'INVALID_EN');
+  if (kind === 'reading') return 'reading:' + value;
+  if (caseSensitive) return 'exact:' + value;
+  const key = value.replace(/[‘’]/gu, "'").toLowerCase();
+  ensureBook(!/^(reading|exact|literal):/.test(key) || key.length <= 248, 'KEY_TOO_LONG');
+  return /^(reading|exact|literal):/.test(key) ? 'literal:' + key : key;
+}
+
+// A local profile UUID is stable across relogins and is never a PAT or recovery code.
+// Public book payloads may share a cache. Private books and state use this namespace.
+function vocabScope(channel, profileId) {
+  ensureBook(['guest','personal','class'].includes(channel) &&
+    typeof profileId === 'string' && /^[A-Za-z0-9_-]{1,80}$/.test(profileId), 'INVALID_PROFILE');
+  return 'hydrovocab.v22.' + channel + '.' + profileId;
+}
+
+// The caller must verify signatures before passing a remote catalog.
+function validateCatalog(catalog) {
+  ensureBook(catalog?.schemaVersion === 1 && catalog.defaultBookId === builtinId &&
+    textField(catalog.catalogVersion, 40) && Array.isArray(catalog.books) &&
+    catalog.books.length <= 200, 'INVALID_CATALOG');
+  const entries = new Map();
+  for (const row of catalog.books) {
+    const id = row?.id;
+    ensureBook(typeof id === 'string' && keyPattern.test(id) && !id.startsWith('custom-') &&
+      !entries.has(id) && textField(row.name, 100) && textField(row.version, 40) &&
+      textField(row.category, 40) && row.builtin === (id === builtinId), 'INVALID_BOOK');
+    ensureBook(row.path === (row.builtin ? 'data/vocabulary.json' : 'books/' + id + '.json'),
+      'INVALID_BOOK_PATH');
+    ensureBook(row.status === 'available' || (!row.builtin && row.status === 'pending'), 'INVALID_STATUS');
+    if (row.status === 'available') {
+      ensureBook(Number.isSafeInteger(row.total) && row.total > 0 && row.total <= 100000, 'INVALID_COUNT');
+      if (!row.builtin) ensureBook(typeof row.sha256 === 'string' && /^[a-f0-9]{64}$/.test(row.sha256) &&
+        Number.isSafeInteger(row.bytes) && row.bytes > 0 && row.bytes <= 12*1024*1024, 'INVALID_RESOURCE');
+    }
+    entries.set(id, Object.freeze({...row}));
+  }
+  ensureBook(entries.has(builtinId), 'MISSING_BUILTIN');
+  return entries;
+}
+
+function normalizeItems(bookId, rows) {
+  ensureBook(Array.isArray(rows) && rows.length > 0 && rows.length <= 100000, 'INVALID_COUNT');
+  const ids = new Set(), keys = new Set();
+  const result = rows.map((item, index) => {
+    ensureBook(item && textField(item.zh, 4096), 'INVALID_TRANSLATION');
+    const kind = item.kind ?? 'word';
+    ensureBook(['word','phrase','abbr','reading'].includes(kind) &&
+      (item.caseSensitive === undefined || typeof item.caseSensitive === 'boolean'), 'INVALID_KIND');
+    const key = wordKey(item.en, kind, item.caseSensitive);
+    ensureBook(item.wordKey === undefined || item.wordKey === key, 'WORD_KEY_MISMATCH');
+    const id = item.id ?? (bookId + '-' + (index + 1));
+    ensureBook(textField(id, 120) && !ids.has(id) && !keys.has(key) &&
+      (bookId !== builtinId || /^hv-\d{3,}$/.test(id)), 'INVALID_OR_DUPLICATE_ENTRY');
+    const tags = item.tags ?? [];
+    ensureBook(Array.isArray(tags) && tags.length <= 32 &&
+      tags.every(t => typeof t === 'string' && /^[a-z][a-z0-9_]{0,39}$/.test(t)), 'INVALID_TAGS');
+    const labels = new Set(tags);
+    if (kind === 'reading') labels.add('reading');
+    else if (bookId === builtinId) labels.add('professional');
+    if (bookId.startsWith('custom-')) labels.add('custom');
+    ids.add(id);
+    keys.add(key);
+    return Object.freeze({...item, id, bookId, kind, wordKey:key, en:item.en.trim(),
+      zh:item.zh.trim(), tags:Object.freeze([...labels])});
+  });
+  return Object.freeze(result);
+}
+
+function createVocabManager({catalog, builtin, channel, profileId, selectedBookId}) {
+  const scope = vocabScope(channel, profileId);
+  const entries = validateCatalog(catalog);
+  // The installed signed hydro update can be newer than the bundled catalog.
+  const home = normalizeItems(builtinId, builtin.items);
+  ensureBook(home.length === builtin.meta.total, 'BUILTIN_COUNT_MISMATCH');
+  const books = new Map([[builtinId, {items:home, version:String(builtin.meta.version ?? entries.get(builtinId).version)}]]);
+  const legacy = new Map(home.map(w => [w.id, w.wordKey]));
+  const aliases = new Map(home.map(w => [w.wordKey, w.id]));
+  let current = builtinId;
+  let preferred = selectedBookId ?? builtinId;
+
+  function list() {
+    return [...entries.values()].map(info => {
+      const cached = books.get(info.id);
+      const total = cached?.items.length ?? info.total;
+      const readings = cached?.items.filter(w => w.kind === 'reading').length ?? info.readingCount;
+      return {...info, total, readingCount:readings, wordCount:readings == null ? undefined : total-readings,
+        installed:!!cached, installedVersion:cached?.version, active:current === info.id,
+        downloadable:!info.builtin && info.status === 'available' && !info.id.startsWith('custom-')};
+    });
+  }
+  function select(id) {
+    ensureBook(books.has(id), 'BOOK_NOT_INSTALLED');
+    preferred = current = id;
+    return books.get(id).items;
+  }
+  // Commit in memory only after the entire payload passed validation.
+  function install(payload) {
+    const id = payload?.id;
+    const custom = typeof id === 'string' && /^custom-[a-z0-9-]{1,56}$/.test(id);
+    const info = entries.get(id);
+    ensureBook(payload?.schemaVersion === 1 && id !== builtinId && textField(payload.version,40),
+      'INVALID_PAYLOAD');
+    if (custom) {
+      ensureBook(payload.scope === scope && textField(payload.name,100), 'PROFILE_MISMATCH');
+    } else {
+      ensureBook(info?.status === 'available' && payload.version === info.version &&
+        payload.items?.length === info.total, 'UNAVAILABLE_OR_STALE');
+    }
+    const items = normalizeItems(id, payload.items);
+    if (custom) entries.set(id, Object.freeze({id,name:payload.name.trim(),category:'custom',
+      builtin:false,version:payload.version,total:items.length,status:'available'}));
+    books.set(id, {items, version:payload.version});
+    if (preferred === id) current = id;
+    return items;
+  }
+  function remove(id) {
+    ensureBook(id !== builtinId && books.has(id), 'CANNOT_REMOVE');
+    books.delete(id);
+    if (id.startsWith('custom-')) entries.delete(id);
+    if (preferred === id || current === id) select(builtinId);
+  }
+  function items(range = 'words') {
+    ensureBook(['all','words','readings'].includes(range), 'INVALID_RANGE');
+    const rows = books.get(current).items;
+    return range === 'all' ? rows : rows.filter(w => (w.kind === 'reading') === (range === 'readings'));
+  }
+  return Object.freeze({scope,list,install,select,remove,items,
+    current:()=>current, wordKeyForLegacyId:id=>legacy.get(id), legacyIdForWordKey:key=>aliases.get(key)});
+}
+
+return { createVocabManager, normalizeItems, validateCatalog, vocabScope, wordKey };
+
+
+})();
+const mod_vocabImporter = (() => {
+const { normalizeItems, wordKey } = mod_vocabManager;
+
+const maxBytes=12*1024*1024;
+const aliases=new Map(Object.entries({
+  word:'en',english:'en',英文:'en',单词:'en',meaning:'zh',translation:'zh',chinese:'zh',
+  释义:'zh',中文:'zh',中文释义:'zh',音标:'phonetic',词性:'pos',标签:'tags',tag:'tags'
+}));
+const labels=new Map([['高频','high_frequency'],['高频词','high_frequency'],['大纲','syllabus'],
+  ['大纲词','syllabus'],['专业','professional'],['易混词','confusable'],['熟词僻义','polysemy']]);
+const field=s=>aliases.get(s.trim().toLowerCase())||s.trim().toLowerCase();
+function requireImport(ok,message){if(!ok)throw Error(message);}
+
+// Preserve quoted commas, escaped quotes and multiline CSV fields.
+function csvRows(text){
+  const rows=[];
+  let row=[],cell='',quoted=false,closed=false,line=1,start=1;
+  for(let i=0;i<=text.length;i++){
+    const c=text[i]??'\n';
+    if(quoted){
+      if(c==='"'){
+        if(text[i+1]==='"'){cell+='"';i++;}else{quoted=false;closed=true;}
+      }else{cell+=c;if(c==='\n')line++;}
+    }else if(c===','||c==='\n'){
+      requireImport(row.length<64,'CSV 列数过多');
+      row.push(cell.trim());cell='';closed=false;
+      if(c==='\n'){
+        if(row.some(Boolean))rows.push([start,row]);
+        requireImport(rows.length<=100001,'词条超过十万条');
+        row=[];start=++line;
+      }
+    }else if(closed){requireImport(!c.trim(),'CSV 第 '+line+' 行引号后有多余内容');}
+    else if(c==='"'&&!cell.trim()){quoted=true;cell='';}
+    else cell+=c;
+  }
+  requireImport(!quoted,'CSV 存在未闭合的引号');
+  return rows;
+}
+
+function columns(c){
+  if(c.length===2)return {en:c[0],zh:c[1]};
+  if(c.length===3)return {en:c[0],phonetic:c[1],zh:c[2]};
+  if(c.length===4||c.length===5)return {en:c[0],phonetic:c[1],pos:c[2],zh:c[3],tags:c[4]};
+  return null;
+}
+function parseLine(s){
+  if(s.includes('\t'))return columns(s.split('\t').map(t=>t.trim()));
+  if(s.includes(',')&&!/[\u3400-\u9fff]/u.test(s.split(',')[0]))return columns(csvRows(s)[0]?.[1]||[]);
+  const match=s.match(/^(.+?)\s+(?=[\u3400-\u9fff])(.+)$/u)||s.match(/^(\S+)\s+(.+)$/u);
+  return match?{en:match[1],zh:match[2]}:null;
+}
+function cleanEntry(input){
+  requireImport(input&&typeof input==='object'&&!Array.isArray(input),'缺少英文或释义');
+  const row={};
+  for(const [k,v] of Object.entries(input)){
+    const name=field(k);
+    if(['en','zh','pos','phonetic','tags','kind','casesensitive'].includes(name))row[name]=v;
+  }
+  let tags=row.tags??[];
+  if(typeof tags==='string')tags=tags.split(/[;；,，|\s]+/u).filter(Boolean);
+  requireImport(Array.isArray(tags)&&tags.every(t=>typeof t==='string'),'标签格式错误');
+  const entry={tags:tags.map(t=>labels.get(t.trim())||t.trim().toLowerCase())};
+  for(const k of ['en','zh','pos','phonetic']){
+    const v=row[k]??'';
+    requireImport(typeof v==='string'&&v.length<=4096,'字段格式错误');
+    entry[k]=v.trim().replace(/\s+/gu,' ');
+  }
+  requireImport(entry.en&&entry.zh,'英文或释义为空');
+  entry.kind=row.kind??(entry.en.includes(' ')?'phrase':'word');
+  entry.caseSensitive=row.casesensitive??false;
+  return normalizeItems('custom-preview',[entry])[0];
+}
+function parseVocab(text,format){
+  requireImport(typeof text==='string'&&new TextEncoder().encode(text).length<=maxBytes,'文件超过 12 MB 或格式无效');
+  text=text.replace(/^\uFEFF/,'').replace(/\r\n?/g,'\n');
+  const items=[],seen=new Set(),errors=[];
+  let duplicates=0,invalid=0,name='';
+  function accept(line,read){
+    requireImport(items.length+duplicates+invalid<100000,'词条超过十万条');
+    try{
+      const {id,bookId,...entry}=cleanEntry(read());
+      if(seen.has(entry.wordKey)){duplicates++;return;}
+      seen.add(entry.wordKey);items.push(entry);
+    }catch(e){invalid++;if(errors.length<30)errors.push({line,reason:e.message});}
+  }
+  switch(format.toLowerCase()){
+    case 'json':{
+      const data=JSON.parse(text),rows=Array.isArray(data)?data:data?.items;
+      requireImport(Array.isArray(rows),'JSON 需要数组或 items 数组');
+      if(typeof data.name==='string')name=data.name.slice(0,100);
+      rows.forEach((r,i)=>accept(i+1,()=>r));break;
+    }
+    case 'csv':{
+      const rows=csvRows(text);
+      const header=rows[0]?.[1].map(field)||[];
+      const named=header.includes('en')&&header.includes('zh');
+      if(named){requireImport(new Set(header).size===header.length,'CSV 表头重复');rows.shift();}
+      for(const [line,c] of rows)accept(line,()=>{
+        if(!named)return columns(c);
+        requireImport(c.length===header.length,'列数与表头不一致');
+        return Object.fromEntries(header.map((h,i)=>[h,c[i]]));
+      });
+      break;
+    }
+    case 'txt':
+      for(const [i,line] of text.split('\n').entries())if(line.trim())accept(i+1,()=>parseLine(line.trim()));
+      break;
+    default:throw Error('仅支持 JSON、CSV 或 TXT');
+  }
+  return {name,items,total:items.length,preview:items.slice(0,3),duplicates,invalid,errors};
+}
+async function readVocabFile(file){
+  requireImport(file.size<=maxBytes,'文件超过 12 MB');
+  const format=file.name.split('.').pop().toLowerCase();
+  const result=parseVocab(new TextDecoder('utf-8',{fatal:true}).decode(await file.arrayBuffer()),format);
+  return {...result,name:result.name||file.name.replace(/\.[^.]+$/,'').slice(0,100)};
+}
+// Called only after the user accepts the preview. Ignore external IDs and scopes.
+async function commitVocab(db,preview,name,defaults=[]){
+  requireImport(preview.items.length&&defaults.every(t=>['syllabus','high_frequency'].includes(t)),'请检查词条及默认标签');
+  const id='custom-'+Array.from(crypto.getRandomValues(new Uint8Array(16)),n=>n.toString(16).padStart(2,'0')).join('');
+  const items=preview.items.map(w=>({...w,tags:[...new Set([...w.tags,...defaults])]}));
+  return db.addCustom({schemaVersion:1,id,version:'1',scope:db.scope,name:name.trim(),items});
+}
+function exportVocab(book){
+  requireImport(/^custom-[a-z0-9-]+$/.test(book?.id),'仅支持导出自定义词书');
+  const items=book.items.map(({en,zh,phonetic,pos,tags,kind,caseSensitive})=>({
+    en,zh,phonetic,pos,tags,kind,caseSensitive,wordKey:wordKey(en,kind,caseSensitive)
+  }));
+  const json=JSON.stringify({schemaVersion:1,name:book.name,items});
+  requireImport(new TextEncoder().encode(json).length<=maxBytes,'导出文件过大，请拆分词书');
+  return json;
+}
+return { parseVocab, readVocabFile, commitVocab, exportVocab };
+
+
+})();
+const mod_vocabFilter = (() => {
+// Provider resolves wordKey or legacy ID within the active profile only.
+function filterVocabulary(rows,lookup,{tags=[],unmastered=false,wrong=false,due=false,
+  mode='all',now=Date.now()}={}){
+  const dimensions={'en-zh':'enToZh','zh-en':'zhToEn',spelling:'spelling'};
+  if(mode!=='all'&&!Object.hasOwn(dimensions,mode))throw Error('未知学习模式');
+  const items=[];
+  let mastered=0,review=0;
+  for(const item of rows){
+    if(!tags.every(tag=>item.tags?.includes(tag)))continue;
+    const record=lookup(item.wordKey,item);
+    const m=record?.mastery;
+    const complete=(mode==='spelling'?m?.spelling:Math.min(m?.enToZh??0,m?.zhToEn??0))>=4;
+    if(unmastered&&complete)continue;
+    const misses=Object.values(record?.objective??{}).some(c=>c.incorrect>0)||
+      record?.legacy?.choiceMisses>0;
+    if(wrong&&!misses)continue;
+    const keys=mode==='all'?Object.values(dimensions):[dimensions[mode]];
+    const ready=keys.some(k=>{
+      const at=record?.fsrs?.[k]?.nextReviewAt;
+      return Number.isFinite(at)&&at<=now;
+    });
+    if(due&&!ready)continue;
+    items.push(item);
+    if(complete)mastered++;
+    if(ready)review++;
+  }
+  return {items,total:items.length,mastered,due:review};
+}
+return { filterVocabulary };
+
+
+})();
+const mod_vocabCenter = (() => {
+const { esc } = mod_utils;
+const { readVocabFile, commitVocab, exportVocab } = mod_vocabImporter;
+const { filterVocabulary } = mod_vocabFilter;
+
+const ranges=[['all','全部词汇'],['syllabus','全部大纲词'],['high_frequency','高频核心词'],
+  ['unmastered','仅未掌握'],['wrong','历史错词'],['due','待复习']];
+const groups=[['custom','我的导入'],['professional','专业英语'],['postgraduate','考研英语'],
+  ['college','大学英语'],['international','出国考试']];
+const clearFilters=()=>({tags:[],unmastered:false,wrong:false,due:false});
+function control(action,label,id='',extra=''){
+  return `<button type="button" data-vc="${action}" data-book="${esc(id)}" ${extra}>${esc(label)}</button>`;
+}
+function createVocabCenter({db,lookup,store,onStudy,onBrowse,onChanged=()=>{},saveFile,notify=()=>{}}){
+  if(store && store.scope!==db.scope)throw Error('档案与词库不匹配');
+  let root,manager,available,busy=false,message='',filters=clearFilters(),dialog=null;
+  function status(text){
+    message=text;
+    const el=root?.querySelector('[data-report]');
+    if(el)el.textContent=text;
+    else if(text)notify(text);
+  }
+  function result(){return filterVocabulary(manager.items(),lookup,filters);}
+  function snapshot(){
+    return {manager,bookId:manager.current(),filters:{...filters,tags:[...filters.tags]},...result()};
+  }
+  async function restore(){
+    const state=await db.restore();
+    manager=state.manager;
+    available=state.available;
+    if(state.skipped.length)status('部分本地词书无法读取，请检查备份');
+  }
+  function draw(){
+    if(!root||!manager)return;
+    const list=manager.list(),book=list.find(b=>b.active);
+    const stats=result();
+    const active=k=>k==='all'?!filters.tags.length&&!filters.wrong&&!filters.due&&!filters.unmastered:
+      filters.tags.includes(k)||filters[k]===true;
+    function card(b){
+      const latest=available.books.find(x=>x.id===b.id);
+      const update=b.installed&&b.downloadable&&latest?.status==='available'&&latest.version!==b.installedVersion;
+      const state=b.builtin?'内置':b.installed?'已离线保存':b.downloadable?'可下载':'待发布';
+      return `<article class="vc-card" data-current="${b.active}">
+        <h4>${esc(b.name)}</h4><small>${b.total==null?'':b.total+' 条 · '}${state}</small>
+        ${b.installed?control('select',b.active?'正在学习':'切换词书',b.id,b.active?'disabled':''):
+          b.downloadable?control('download','下载词书',b.id):''}
+        ${update?control('download','更新词书',b.id):''}
+        ${b.id.startsWith('custom-')?control('export','导出 JSON',b.id):''}
+        ${b.installed&&!b.builtin?control('remove',b.id.startsWith('custom-')?'移除词书':'删除缓存',b.id):''}
+      </article>`;
+    }
+    root.innerHTML=`<header><h1>词库中心</h1>${control('import','＋ 导入词库')}</header>
+      <section class="vc-focus">
+        <small>正在学习</small><h2>${esc(book.name)}</h2>
+        <div class="vc-meter"><i style="width:${stats.total?100*stats.mastered/stats.total:0}%"></i></div>
+        <div class="vc-stats">${[['范围内',stats.total],['已掌握',stats.mastered],['待复习',stats.due]]
+          .map(([label,n])=>`<span><b>${n}</b>${label}</span>`).join('')}</div>
+        <div class="vc-pair">${control('study','开始学习','',stats.total?'':'disabled')}${control('browse','浏览词汇','',stats.total?'':'disabled')}</div>
+        ${book.readingCount?control('readings','数字与公式读法 · '+book.readingCount+' 条'):''}
+      </section>
+      <section><h3>学习范围</h3><div class="vc-tags">${ranges.map(([key,label])=>
+        control('filter',label,key,'aria-pressed="'+active(key)+'"')).join('')}</div>
+        <p>${stats.total?'条件可叠加，选择「全部词汇」重置。':'没有匹配词条，请放宽筛选条件。'}</p>
+      </section>
+      <div role="status" data-report>${esc(message)}</div>
+      <header><h3>选择词书</h3>${control('refresh','检查更新')}</header>
+      ${groups.map(([id,title])=>{
+        const books=list.filter(b=>b.category===id);
+        return books.length?`<section><h3>${title}</h3><div class="vc-grid">${books.map(card).join('')}</div></section>`:'';
+      }).join('')}`;
+    lock();
+  }
+  function lock(){
+    if(!root)return;
+    root.setAttribute('aria-busy',String(busy));
+    for(const el of root.querySelectorAll('[data-vc]')){
+      if(busy&&!el.disabled){el.dataset.wait='1';el.disabled=true;}
+      if(!busy&&el.dataset.wait){el.disabled=false;delete el.dataset.wait;}
+    }
+  }
+  async function task(fn){
+    if(busy)return;
+    busy=true;lock();
+    try{await fn();}
+    catch(e){
+      const reason={OFFLINE:'线路不可用，已保留本地词书',NO_SOURCE:'尚未配置词库地址',
+        NO_TRUST_KEY:'尚未配置目录验签密钥',QuotaExceededError:'存储空间不足，请先导出备份'}[e.code]||
+        (e.name==='QuotaExceededError'?'存储空间不足，请先导出备份':'操作未完成，请检查文件、网络或本地存储。');
+      status(reason);
+    }finally{busy=false;lock();}
+  }
+  async function activate(id){
+    await db.select(id);
+    manager.select(id);
+    filters=clearFilters();
+    changed();
+  }
+  function changed(){
+    draw();
+    try{store?.selectBook({bookId:manager.current(),...filters});}
+    catch{status('已切换，筛选偏好未保存');}
+    onChanged(snapshot());
+  }
+  function toggle(key){
+    if(key==='all')filters=clearFilters();
+    else if(['unmastered','wrong','due'].includes(key))filters[key]=!filters[key];
+    else if(['syllabus','high_frequency'].includes(key)){
+      filters.tags=filters.tags.includes(key)?filters.tags.filter(t=>t!==key):[...filters.tags,key];
+    }
+    status('');changed();
+    root.querySelector('[data-vc="filter"][data-book="'+key+'"]')?.focus({preventScroll:true});
+  }
+  async function download(id){
+    status('正在下载并校验词书…');
+    await db.download(id);
+    await restore();
+    status('词书已保存，可以离线使用');draw();
+  }
+  async function exportBook(id){
+    const json=exportVocab(await db.read(id));
+    const filename=id+'.json';
+    if(saveFile)return saveFile(filename,json);
+    const url=URL.createObjectURL(new Blob([json],{type:'application/json'}));
+    const a=document.createElement('a');
+    a.download=filename;a.href=url;a.click();
+    setTimeout(()=>URL.revokeObjectURL(url),30000);
+  }
+  async function preview(file){
+    const data=await readVocabFile(file);
+    if(!manager)await restore();
+    const d=document.createElement('dialog');
+    d.className='vc-dialog';dialog=d;
+    d.setAttribute('aria-label','导入预览');
+    d.innerHTML=`<form><h2>导入预览</h2>
+      <p>有效 ${data.total} 条 · 重复 ${data.duplicates} 条 · 异常 ${data.invalid} 条</p>
+      <label>词书名称<input name="title" required maxlength="100" value="${esc(data.name)}"></label>
+      <div class="vc-pair"><label><input type="checkbox" name="syllabus" checked> 大纲词</label>
+        <label><input type="checkbox" name="high_frequency"> 高频词</label></div>
+      ${data.preview.map(w=>`<p><b>${esc(w.en)}</b> · ${esc(w.zh)}</p>`).join('')}
+      ${data.errors.length?`<details><summary>查看异常行</summary>${data.errors.map(e=>`<p>第 ${e.line} 行 · ${esc(e.reason)}</p>`).join('')}</details>`:''}
+      <p role="status">${data.total?'仅导入有效词条，重复项保留首次释义。':'未找到有效词条，请检查文件格式。'}</p>
+      <div class="vc-pair"><button type="button">取消</button><button type="submit" ${data.total?'':'disabled'}>确认导入</button></div>
+    </form>`;
+    document.body.append(d);
+    const form=d.querySelector('form'),cancel=form.querySelector('button'),submit=form.querySelector('[type=submit]');
+    const report=form.querySelector('[role=status]');
+    cancel.onclick=()=>d.close();
+    d.oncancel=e=>{if(submit.disabled&&data.total)e.preventDefault();};
+    d.onclose=()=>{d.remove();if(dialog===d)dialog=null;};
+    form.onsubmit=async e=>{
+      e.preventDefault();
+      if(submit.disabled||busy)return;
+      const fields=new FormData(form),name=fields.get('title').trim();
+      if(!name){report.textContent='请填写词书名称';return;}
+      cancel.disabled=submit.disabled=true;
+      const tags=['syllabus','high_frequency'].filter(t=>fields.has(t));
+      await task(async()=>{
+        let book;
+        try{book=await commitVocab(db,data,name,tags);}
+        catch{report.textContent='保存失败，请检查可用空间和词书名称。';cancel.disabled=submit.disabled=false;return;}
+        d.close();
+        manager.install(book);
+        status('已导入 '+book.items.length+' 条');
+        await activate(book.id);
+      });
+    };
+    d.showModal();
+  }
+  function pick(){
+    if(busy||dialog)return;
+    const input=document.createElement('input');
+    input.type='file';input.accept='.json,.csv,.txt,application/json,text/csv,text/plain';
+    input.onchange=()=>{if(input.files[0])void task(()=>preview(input.files[0]));};
+    input.click();
+  }
+  function handle(e){
+    const btn=e.target.closest('[data-vc]');
+    if(!btn||busy)return;
+    const id=btn.dataset.book;
+    switch(btn.dataset.vc){
+      case 'import':return pick();
+      case 'study':return onStudy(snapshot());
+      case 'browse':return onBrowse(snapshot());
+      case 'readings':return onStudy({manager,bookId:manager.current(),filters:clearFilters(),
+        ...filterVocabulary(manager.items('readings'),lookup),readings:true});
+      case 'filter':return toggle(id);
+      case 'select':return task(()=>activate(id));
+      case 'download':return task(()=>download(id));
+      case 'export':return task(()=>exportBook(id));
+      case 'refresh':return task(async()=>{
+        status('正在检查词书目录…');await db.refreshCatalog();await restore();status('目录已检查');draw();
+      });
+      case 'remove':return task(async()=>{
+        if(!confirm('移除本机词书？学习记录保留。自定义词书请先导出。'))return;
+        const current=manager.current()===id;
+        await db.remove(id);manager.remove(id);
+        if(current){filters=clearFilters();changed();}else draw();
+      });
+    }
+  }
+  async function mount(el){
+    if(root)root.removeEventListener('click',handle);
+    root=el;root.classList.add('vc-center');root.addEventListener('click',handle);
+    await restore();
+    const prefs=store?.preferences();
+    if(prefs?.bookId===manager.current()){
+      const {tags,unmastered,wrong,due}=prefs;
+      filters={tags:[...tags],unmastered,wrong,due};
+    }
+    draw();
+  }
+  return {mount,pick,refresh:draw,snapshot,closePreview:()=>{
+    if(!dialog?.open)return false;dialog.requestClose?dialog.requestClose():dialog.close();return true;
+  }};
+}
+return { createVocabCenter };
+
+
+})();
 const mod_network = (() => {
 const { CONFIG, normalizeHttpsBase, updateBases } = mod_config;
 
@@ -1655,6 +2566,7 @@ function createNetwork(options = {}, fetcher = globalThis.fetch.bind(globalThis)
   const bases = updateBases(options);
   const timeout = CONFIG.updates.timeoutMs;
   const limits = new Map([
+    ['catalog.json', 262144], ['catalog.sig', 2048],
     ['version.json', 65536], ['version.sig', 2048],
     ['vocabulary.json', 12 * 1024 * 1024], ['web-update.zip', 32 * 1024 * 1024]
   ]);
@@ -1663,9 +2575,11 @@ function createNetwork(options = {}, fetcher = globalThis.fetch.bind(globalThis)
   function attempt(base, validate) {
     return deadline(timeout, async signal => {
       async function get(name) {
-        if (!limits.has(name)) throw failure('UNKNOWN_RESOURCE');
+        const limit = limits.get(name) ?? (typeof name === 'string' &&
+          /^books\/[a-z][a-z0-9-]{0,63}\.json$/.test(name) ? 12 * 1024 * 1024 : 0);
+        if (!limit) throw failure('UNKNOWN_RESOURCE');
         const response = await fetcher(base + '/' + name, {...policy, signal});
-        return bytes(response, limits.get(name));
+        return bytes(response, limit);
       }
       return validate(get);
     });
@@ -1962,12 +2876,269 @@ function createUpdater(builtin, {
 return { createUpdater, compareVersions, mergeVocabulary, vocabularyCache, readManifest };
 
 })();
+const mod_vocabDatabase = (() => {
+const { createNetwork, decodeText } = mod_network;
+const { CONFIG } = mod_config;
+const { compareVersions } = mod_updater;
+const { createVocabManager, normalizeItems, validateCatalog, vocabScope } = mod_vocabManager;
+
+function checkBook(ok,code='INVALID_BOOK'){
+  if(!ok) throw Object.assign(new Error(code),{code});
+}
+const cloneBook=value=>JSON.parse(JSON.stringify(value));
+
+// Keep every profile's book list and custom content separate from progress and credentials.
+function createVocabDatabase({channel,profileId,catalog,builtin,network=createNetwork(),
+  publicKey=CONFIG.updates.publicKey,factory=()=>globalThis.indexedDB}){
+  const scope=vocabScope(channel,profileId);
+  const bundled=cloneBook(catalog);
+  validateCatalog(bundled);
+  const name=scope+'.books';
+  const custom=id=>typeof id==='string' && /^custom-[a-z0-9-]{1,56}$/.test(id);
+  function transact(write,work){
+    return new Promise((resolve,reject)=>{
+      let db,tx,result,done=false;
+      function finish(error){
+        if(done)return;
+        done=true;
+        clearTimeout(timer);
+        if(error && tx){try{tx.abort();}catch{}}
+        db?.close();
+        if(error) reject(error);else resolve(result);
+      }
+      const timer=setTimeout(()=>finish(new Error('BOOK_DB_TIMEOUT')),10000);
+      try{
+        const req=factory().open(name,1);
+        req.onblocked=()=>finish(new Error('BOOK_DB_BLOCKED'));
+        req.onerror=()=>finish(req.error);
+        req.onupgradeneeded=()=>{
+          if(done){req.transaction.abort();return;}
+          req.result.createObjectStore('books');
+          req.result.createObjectStore('meta');
+        };
+        req.onsuccess=()=>{
+          db=req.result;
+          if(done){db.close();return;}
+          const guard=fn=>()=>{try{fn();}catch(e){finish(e);}};
+          guard(()=>{
+            tx=db.transaction(['books','meta'],write?'readwrite':'readonly');
+            tx.onabort=()=>finish(tx.error||new Error('BOOK_DB_ABORT'));
+            tx.oncomplete=()=>finish();
+            work(tx.objectStore('books'),tx.objectStore('meta'),v=>{result=v;},guard);
+          })();
+        };
+      }catch(e){finish(e);}
+    });
+  }
+  function latest(stored){
+    return stored && compareVersions(stored.catalogVersion,bundled.catalogVersion)>=0 ? stored : bundled;
+  }
+  async function directory(){
+    return transact(false,(_,meta,set,guard)=>{
+      const r=meta.get('catalog');
+      r.onsuccess=guard(()=>set(cloneBook(latest(r.result))));
+    });
+  }
+  async function refreshCatalog(){
+    checkBook(publicKey && globalThis.crypto?.subtle,'NO_TRUST_KEY');
+    const key=await crypto.subtle.importKey('spki',Uint8Array.from(atob(publicKey),c=>c.charCodeAt(0)),
+      {name:'RSA-PSS',hash:'SHA-256'},false,['verify']);
+    const beforeRefresh=await directory();
+    let unchanged=false;
+    const next=await network.first(async get=>{
+      const [raw,sig]=await Promise.all([get('catalog.json'),get('catalog.sig')]);
+      const signature=Uint8Array.from(atob(decodeText(sig).trim()),c=>c.charCodeAt(0));
+      checkBook(await crypto.subtle.verify({name:'RSA-PSS',saltLength:32},key,signature,raw),'SIGNATURE');
+      const data=JSON.parse(decodeText(raw));
+      for(const entry of validateCatalog(data).values())compareVersions(entry.version,'0');
+      const delta=compareVersions(data.catalogVersion,beforeRefresh.catalogVersion);
+      if(delta===0)unchanged=true;
+      checkBook(delta>0,'STALE_CATALOG');
+      return data;
+    }).catch(error=>{
+      if(unchanged)return beforeRefresh;
+      throw error;
+    });
+    return transact(true,(_,meta,set,guard)=>{
+      const r=meta.get('catalog');
+      r.onsuccess=guard(()=>{
+        const prev=latest(r.result);
+        const delta=compareVersions(next.catalogVersion,prev.catalogVersion);
+        if(delta<=0){set(cloneBook(prev));return;}
+        const old=validateCatalog(prev);
+        for(const row of next.books){
+          const before=old.get(row.id);
+          if(!before || before.builtin || before.status!=='available')continue;
+          const cmp=compareVersions(row.version,before.version);
+          checkBook(cmp>0 || (cmp===0 && row.sha256===before.sha256),'CATALOG_DOWNGRADE');
+        }
+        meta.put(next,'catalog');
+        set(next);
+      });
+    });
+  }
+  function verifyPayload(data,info){
+    checkBook(data?.schemaVersion===1 && data.id===info.id && data.version===info.version &&
+      data.items?.length===info.total);
+    if(custom(info.id))checkBook(data.scope===scope,'PROFILE_MISMATCH');
+    normalizeItems(info.id,data.items);
+  }
+  async function download(id){
+    const info=validateCatalog(await directory()).get(id);
+    checkBook(info && !info.builtin && info.status==='available','NOT_DOWNLOADABLE');
+    // Hash, parse and validate inside the fallback loop; commit only the winning response.
+    const payload=await network.first(async get=>{
+      const raw=await get(info.path);
+      checkBook(raw.length===info.bytes,'SIZE');
+      const hash=new Uint8Array(await crypto.subtle.digest('SHA-256',raw));
+      checkBook(Array.from(hash,b=>b.toString(16).padStart(2,'0')).join('')===info.sha256,'HASH');
+      const data=JSON.parse(decodeText(raw));
+      verifyPayload(data,info);
+      return data;
+    });
+    return transact(true,(books,meta,set,guard)=>{
+      const r=meta.get('catalog'),prior=books.get(id);
+      prior.onsuccess=guard(()=>{
+        const current=validateCatalog(latest(r.result)).get(id);
+        checkBook(current?.status==='available' && current.version===info.version &&
+          current.sha256===info.sha256,'CATALOG_CHANGED');
+        if(prior.result){
+          const old=prior.result.info;
+          const cmp=compareVersions(info.version,old.version);
+          checkBook(cmp>0 || (cmp===0 && info.sha256===old.sha256),'BOOK_DOWNGRADE');
+        }
+        books.put({info,payload},id);
+        set(payload);
+      });
+    });
+  }
+  function addCustom(input){
+    const payload=cloneBook(input);
+    checkBook(custom(payload.id) && typeof payload.name==='string' && payload.name.trim() &&
+      payload.name.length<=100 && !/[\u0000-\u001f\u007f]/.test(payload.name));
+    compareVersions(payload.version,'0');
+    const info={id:payload.id,name:payload.name,version:payload.version,total:payload.items?.length};
+    verifyPayload(payload,info);
+    return transact(true,(books,_,set)=>{
+      books.add({info,payload},payload.id);
+      set(payload);
+    });
+  }
+  function read(id){
+    return transact(false,(books,_,set,guard)=>{
+      const r=books.get(id);
+      r.onsuccess=guard(()=>set(r.result?.payload ?? null));
+    });
+  }
+  function select(id){
+    return transact(true,(books,meta,set,guard)=>{
+      const r=books.count(id);
+      r.onsuccess=guard(()=>{
+        checkBook(id==='hydrovocab'||r.result===1,'BOOK_NOT_INSTALLED');
+        meta.put(id,'selected');set(id);
+      });
+    });
+  }
+  function remove(id){
+    checkBook(typeof id==='string' && id!=='hydrovocab','CANNOT_REMOVE');
+    return transact(true,(books,meta,set,guard)=>{
+      const r=meta.get('selected');
+      r.onsuccess=guard(()=>{
+        books.delete(id);
+        if(r.result===id)meta.put('hydrovocab','selected');
+        set(true);
+      });
+    });
+  }
+  // A newer catalog must not invalidate yesterday's offline book. Keep its
+  // verified descriptor until a replacement commits; expose latest separately.
+  async function restore(){
+    const {rows,selected,available}=await transact(false,(books,meta,set,guard)=>{
+      const a=meta.get('catalog'),b=meta.get('selected'),c=books.getAll();
+      c.onsuccess=guard(()=>set({rows:c.result,selected:b.result,available:cloneBook(latest(a.result))}));
+    });
+    const effective=validateCatalog(available);
+    for(const {info} of rows)if(!custom(info.id))effective.set(info.id,info);
+    const manager=createVocabManager({channel,profileId,builtin,selectedBookId:selected,
+      catalog:{...available,books:[...effective.values()]}});
+    const skipped=[];
+    for(const {payload,info} of rows){
+      try{manager.install(payload);}catch{skipped.push(info.id);}
+    }
+    return {manager,available,skipped};
+  }
+  return Object.freeze({scope,directory,refreshCatalog,download,addCustom,read,select,remove,restore});
+}
+return { createVocabDatabase };
+
+
+})();
+const mod_wordProgress = (() => {
+const { wordKey } = mod_vocabManager;
+
+// Validate even when the original book is absent on the receiving device.
+// Use a namespace to keep user text distinct from hv- IDs and object properties.
+function canonicalKey(key) {
+  if (typeof key !== 'string' || key.length > 512 || /[\u0000-\u001f\u007f-\u009f\ud800-\udfff]/u.test(key)) return false;
+  try {
+    if (key.startsWith('reading:')) return wordKey(key.slice(8),'reading') === key;
+    if (key.startsWith('exact:')) return wordKey(key.slice(6),'word',true) === key;
+    return wordKey(key.startsWith('literal:') ? key.slice(8) : key) === key;
+  } catch { return false; }
+}
+
+function createWordProgress(manager) {
+  // The resolver holds no user progress. Bind it to one manager and always
+  // read the current snapshot, including after import, sync or account switch.
+  const scope = manager.scope;
+  function idFor(key) {
+    if (!canonicalKey(key)) throw Error('无效的跨词书进度键');
+    return manager.legacyIdForWordKey(key) ?? 'wk:' + key;
+  }
+  function keyFor(id) {
+    if (typeof id !== 'string') return undefined;
+    if (!id.startsWith('wk:')) return manager.wordKeyForLegacyId(id);
+    const key = id.slice(3);
+    return canonicalKey(key) ? key : undefined;
+  }
+  const ids = Object.freeze({
+    has: id => typeof id === 'string' && manager.wordKeyForLegacyId(id) !== undefined,
+    resolveWordKey: key => canonicalKey(key) ? idFor(key) : undefined
+  });
+  function lookup(progress,key) {
+    const id = idFor(key);
+    return Object.hasOwn(progress.items,id) ? progress.items[id] : undefined;
+  }
+  // Project one book into the existing scheduler/quiz ID space. Keep each
+  // book's own translation and convert local confusable references as a unit.
+  function project(rows) {
+    const local = new Map(), used = new Set();
+    for (const item of rows) {
+      const key = wordKey(item.en,item.kind,item.caseSensitive);
+      if (key !== item.wordKey) throw Error('词条与进度键不匹配');
+      const id = idFor(key);
+      if (local.has(item.id) || used.has(id)) throw Error('当前词书有重复词条');
+      local.set(item.id,id);
+      used.add(id);
+    }
+    return rows.map(item => ({
+      ...item, sourceId:item.id, id:local.get(item.id),
+      confusables:(item.confusables ?? []).map(id=>local.get(id)).filter(Boolean)
+    }));
+  }
+  return Object.freeze({scope,ids,idFor,keyFor,lookup,project});
+}
+
+return { createWordProgress, canonicalKey };
+
+
+})();
 const mod_githubSync = (() => {
 const { CONFIG, normalizeHttpsBase } = mod_config;
 const { createNetwork, decodeText } = mod_network;
 const { createNativeBridge } = mod_native;
 const { decode } = mod_schema;
-const { merge } = mod_storage;
+const { merge, bookPreferences } = mod_storage;
 
 const configKey='hydrovocab.github.config.v1';
 const messages={
@@ -2015,7 +3186,7 @@ function githubConfig(input={}) {
 }
 
 function encodeArchive(data) {
-  const bytes=new TextEncoder().encode(JSON.stringify(data,null,2));
+  const bytes=new TextEncoder().encode(JSON.stringify(data));
   check(bytes.length<=CONFIG.storage.importLimitBytes,'TOO_LARGE');
   const chunks=[];
   for (let i=0;i<bytes.length;i+=16384) chunks.push(String.fromCharCode(...bytes.subarray(i,i+16384)));
@@ -2027,7 +3198,10 @@ function parseArchive(blob,ids) {
     const raw=atob(blob.content);
     check(raw.length<=CONFIG.storage.importLimitBytes && raw.length===blob.size);
     const json=JSON.parse(decodeText(Uint8Array.from(raw,c=>c.charCodeAt(0))));
-    return decode(json,ids);
+    if(!Object.hasOwn(json,'bookPreferences'))return decode(json,ids);
+    const {bookPreferences:prefs,...archive}=json;
+    check(archive.schemaVersion===2 && archive.app==='HydroVocab');
+    return {...decode(archive,ids),bookPreferences:bookPreferences(prefs)};
   } catch { throw error('INVALID'); }
 }
 function snapshot(local,ids,allowEmpty=false) {
@@ -2036,7 +3210,8 @@ function snapshot(local,ids,allowEmpty=false) {
     const data=JSON.parse(JSON.stringify({app:'HydroVocab',schemaVersion:2,
       exportedAt:new Date().toISOString(),progress,settings}));
     check(data.settings);
-    decode(data,ids,allowEmpty);
+    data.progress=decode(data,ids,allowEmpty).progress;
+    if(local.bookPreferences!=null)data.bookPreferences=bookPreferences(local.bookPreferences);
     return data;
   } catch { throw error('LOCAL'); }
 }
@@ -2045,17 +3220,32 @@ function snapshot(local,ids,allowEmpty=false) {
 // Read local state at confirmation time so answers entered during the GET survive.
 function resolvePull(local,remote,strategy,ids) {
   const here=snapshot(local,ids,true);
-  if (strategy==='local') return {progress:here.progress,settings:here.settings};
+  const result=(progress,settings,prefs)=>prefs?{progress,settings,bookPreferences:bookPreferences(prefs)}:{progress,settings};
+  if (strategy==='local') return result(here.progress,here.settings,here.bookPreferences);
   const cloud=decode(remote.progress,ids).progress;
   if (strategy==='cloud') {
     const data=snapshot({progress:cloud,settings:remote.settings ?? here.settings},ids);
-    return {progress:data.progress,settings:data.settings};
+    return result(data.progress,data.settings,remote.bookPreferences??here.bookPreferences);
   }
   check(strategy==='merge','STRATEGY');
   const newer=Date.parse(cloud.updatedAt)>Date.parse(here.progress.updatedAt);
   const progress=merge(here.progress,cloud);
   if (newer) progress.updatedAt=cloud.updatedAt;
-  return {progress,settings:here.settings};
+  const prefs=newestBookPreferences(here.bookPreferences,remote.bookPreferences);
+  return result(progress,here.settings,prefs);
+}
+
+function newestBookPreferences(local,cloud) {
+  if (!cloud) return local;
+  if (!local || Date.parse(cloud.updatedAt)>Date.parse(local.updatedAt)) return cloud;
+  return local;
+}
+
+// Only the primary profile can reuse the existing single Android PAT slot.
+function createPersonalSync(resolver,options) {
+  if (resolver.scope!=='hydrovocab.v22.personal.1' ||
+      typeof resolver.ids?.resolveWordKey!=='function') throw error('CONFIG');
+  return createGithubSync(resolver.ids,options);
 }
 
 function createGithubSync(ids,{network=createNetwork(),native=createNativeBridge(),
@@ -2160,6 +3350,9 @@ function createGithubSync(ids,{network=createNetwork(),native=createNativeBridge
           if (r.legacy) check(r.legacy===data.progress.items[id]?.legacy,'CONFLICT');
         }
       }
+      if(remote?.bookPreferences && (expected===undefined || !data.bookPreferences)){
+        data.bookPreferences=newestBookPreferences(data.bookPreferences,remote.bookPreferences);
+      }
       const body={message:'HydroVocab backup '+data.exportedAt,branch,content:encodeArchive(data)};
       if (sha) body.sha=sha;
       const saved=await request(path,'FILE',{method:'PUT',body});
@@ -2184,7 +3377,7 @@ function createGithubSync(ids,{network=createNetwork(),native=createNativeBridge
     resolve:(local,remote,strategy)=>resolvePull(local,remote,strategy,ids)});
 }
 
-return { createGithubSync, githubConfig };
+return { createGithubSync, githubConfig, createPersonalSync };
 
 })();
 const mod_syncPanel = (() => {
@@ -2320,12 +3513,22 @@ function createSyncPanel({ids,native,local,replace,open,close,notify}) {
       }
       if (op==='save') {
         const p=readProfile();
-        if (read('pat')) {
-          await sync.setToken(read('pat'));
+        const token=read('pat');
+        if (token) {
+          await sync.setToken(token);
+          if (native.secureAvailable && await native.getToken() !== token) {
+            status='本机没有正确保存 Token，请重新粘贴后保存';
+            return;
+          }
           field('pat').value='';
+          field('pat').removeAttribute('aria-invalid');
         }
         profile=sync.saveConfig(p);
-        status='配置已保存，可测试连接';
+        const present=native.secureAvailable ? !!(await native.getToken()) : !!token;
+        status=present ? '配置已保存，已读取 Token，请测试连接' :
+          native.secureAvailable ? '仓库已保存，尚未读取到 Token。请粘贴完整凭据并再次保存' :
+          '配置已保存。浏览器重开后需重新输入 Token';
+        if (native.secureAvailable && !present) root.querySelector('details').open=true;
         return;
       }
       if (op==='local') {
@@ -2387,6 +3590,12 @@ function createSyncPanel({ids,native,local,replace,open,close,notify}) {
         status=local().revision===here.revision?'已推送到私有仓库':'已推送开始时的记录，新进度仍在本机';
       }
     } catch (e) {
+      if (e.code==='INVALID_TOKEN') {
+        root.querySelector('details').open=true;
+        status='本机未读取到有效格式的 Token，尚未请求 GitHub。请粘贴完整 Token，保存配置后测试连接。';
+        field('pat').setAttribute('aria-invalid','true');
+        return;
+      }
       const detail=e.code && typeof e.code==='string' ? e.message : '请检查地址、存储权限或存档内容';
       status=syncing ? '云端同步失败。'+(local().safe?'进度已安全存本地。':'请先导出本机进度。')+detail : detail;
       if (syncing) remember('同步失败');
@@ -2398,22 +3607,28 @@ function createSyncPanel({ids,native,local,replace,open,close,notify}) {
       if (!root.isConnected && status && !document.getElementById('github-panel')) notify(status);
     }
   }
-  return {render,refresh,run,dismiss:()=>{pending=null;}};
+  return {render,refresh,run,isBusy:()=>busy,dismiss:()=>{pending=null;}};
 }
 
 return { createSyncPanel, updateSource };
 
 })();
 const mod_app = (() => {
+const { createClassPanel } = mod_classPanel;
+const { createDatabase } = mod_database;
 const { esc, clamp, asInt, normalizeLabel, localDateKey, todayKey, dateOffsetKey, weekdayShort, uniqueBy } = mod_utils;
 const { createSpelling, spellingSummary } = mod_spelling;
 const { createAudio } = mod_audio;
 const { freshProgress, rebuild, decode } = mod_schema;
-const { PROGRESS_KEY, createStorage, merge } = mod_storage;
+const { PROGRESS_KEY, createProfileStorage, createStorage, merge } = mod_storage;
 const { scheduler } = mod_scheduler;
 const { statistics } = mod_statistics;
 const { choices, attempt, select, needsRetry, retry, canRate } = mod_quiz;
-const { CONFIG } = mod_config;
+const { createVocabCenter } = mod_vocabCenter;
+const { createVocabDatabase } = mod_vocabDatabase;
+const { createVocabManager } = mod_vocabManager;
+const { createWordProgress } = mod_wordProgress;
+const { CONFIG, EMBEDDED_CATALOG } = mod_config;
 const { createNativeBridge } = mod_native;
 const { createNetwork, decodeText } = mod_network;
 const { createUpdater } = mod_updater;
@@ -2421,8 +3636,27 @@ const { createSyncPanel, updateSource } = mod_syncPanel;
 
 // Keep the exact signed bytes from the successful mirror. Parsing and
 // serializing the manifest again would invalidate its native signature.
-function androidUpdates(native, plugin) {
-  const transport = createNetwork({customBaseUrl:updateSource()});
+function androidUpdates(native, plugin, report) {
+  let host='';
+  const transport = createNetwork({customBaseUrl:updateSource()},async (url,options)=>{
+    const response=await fetch(url,options);
+    host=new URL(url).hostname;
+    if(!response.ok || !response.body || !/web-update\.zip|vocabulary\.json/.test(url))return response;
+    const label=url.endsWith('.zip')?'前端补丁':'内置词库';
+    report({status:'正在下载'+label});
+    if(typeof TransformStream==='undefined')return response;
+    let received=0;
+    const size=response.headers.get('content-encoding')?0:Number(response.headers.get('content-length'));
+    const body=response.body.pipeThrough(new TransformStream({
+      transform(chunk,controller){
+        received+=chunk.byteLength;
+        if(!options.signal.aborted)report({status:'正在下载'+label+' · '+Math.ceil(received/1024)+' KB'+
+          (size>0?' / '+Math.ceil(size/1024)+' KB':'')});
+        controller.enqueue(chunk);
+      }
+    }));
+    return new Response(body,{headers:response.headers,status:response.status});
+  });
   const proofs = new WeakMap();
   const network = {
     diagnose: transport.diagnose,
@@ -2433,7 +3667,10 @@ function androidUpdates(native, plugin) {
         if (name === 'version.json' || name === 'version.sig') files.set(name, bytes);
         return bytes;
       });
-      if (files.size === 2) proofs.set(result, files);
+      if (files.size === 2) {
+        proofs.set(result, files);
+        report({host,latest:result.apkVersion,web:result.webVersion});
+      }
       return result;
     })
   };
@@ -2462,7 +3699,10 @@ function androidUpdates(native, plugin) {
   const native = createNativeBridge();
   const live = native.android && window.Capacitor.isPluginAvailable?.('LiveUpdate')
     ? window.Capacitor.Plugins?.LiveUpdate : null;
-  const updater = native.android ? androidUpdates(native, live) : null;
+  const updates={busy:false,status:'尚未检查',apk:'读取中',latest:'',web:'',host:'',time:''};
+  const updater = native.android ? androidUpdates(native, live, updateStatus) : null;
+  if(native.android)native.appInfo().then(info=>updateStatus({apk:info.version+' ('+info.build+')'}))
+    .catch(()=>updateStatus({apk:'读取失败'}));
   const DATA = updater ? await updater.load() : window.HYDROVOCAB_DATA;
   const APP_VERSION = CONFIG.webVersion;
   const SESSION_SIZE = 20;
@@ -2500,15 +3740,36 @@ function androidUpdates(native, plugin) {
     return;
   }
 
-  const ITEMS = DATA.items;
-  const ITEMS_BY_ID = new Map(ITEMS.map((item) => [item.id, item]));
-  const SECTIONS = DATA.sections || [];
-  const sectionById = new Map(SECTIONS.map((section) => [section.id, section]));
-  const totalItems = ITEMS.length;
-  const words = ITEMS.filter(item => item.kind !== 'reading');
-  const readings = ITEMS.filter(item => item.kind === 'reading');
+  let ITEMS, ITEMS_BY_ID, SECTIONS, sectionById, totalItems, words, readings, spelling;
+  let bookName, builtinBook, allRows, allIds, browsing=false;
+
   // Keep device preferences outside the strict cross-version archive.
-  const examKey = 'hydrovocab.examMode.v1';
+  // Slot 1 keeps all V2 keys, including the single native backup and GitHub vault.
+  // Each other slot is local only. Freeze the namespace for this page lifetime.
+  const slotKey = 'hydrovocab.localSlot.v1';
+  const slot = Number(localStorage.getItem(slotKey) ?? '1');
+  if (!Number.isInteger(slot) || slot < 1 || slot > 100) throw Error('Invalid local slot');
+  const prefix = slot === 1 ? '' : 'hv.slot.' + slot + '.';
+  const examKey = prefix + 'hydrovocab.examMode.v1';
+  const progressKey = prefix + PROGRESS_KEY;
+  let switching = false;
+  async function switchSlot() {
+    const next = Number(document.getElementById('local-slot')?.value);
+    if (switching || !Number.isInteger(next) || next < 1 || next > 100 || next === slot) return;
+    if (syncPanel?.isBusy() || classroom.busy()) return showToast('请等待同步完成');
+    if (!confirm('切换到档案 ' + next + '？将结束本组练习，已提交的答题记录会保留。')) return;
+    switching = true;
+    try {
+      const state = await store.flush();
+      if (!ui.storageOK || state.conflict || state.local === 'error' || syncPanel?.isBusy() || classroom.busy()) {
+        return showToast('请先等待保存完成并核对本机进度');
+      }
+      localStorage.setItem(slotKey, String(next));
+      if (localStorage.getItem(slotKey) !== String(next)) throw Error();
+      location.reload();
+    } catch { showToast('切换失败，当前档案未清除'); }
+    finally { switching = false; }
+  }
   let examMode = false;
   try { examMode = localStorage.getItem(examKey) === '1'; } catch { /* Session only. */ }
   let previousTab = 'home';
@@ -2533,24 +3794,113 @@ function androidUpdates(native, plugin) {
   };
 
 
-  const store=createStorage(ITEMS_BY_ID);
+  // Keep legacy progress keys. Book data and display preferences have their own scope.
+  const context={catalog:EMBEDDED_CATALOG,builtin:DATA,
+    channel:slot===1?'personal':'class',profileId:String(slot)};
+  const resolver=createWordProgress(createVocabManager(context));
+  const profile=createProfileStorage(resolver);
+  // A damaged optional filter must never block study or overwrite the saved selection.
+  let preferenceWarning=false;
+  const preferences={
+    scope:profile.scope,
+    selectBook:profile.selectBook,
+    preferences(){
+      try{return profile.preferences();}
+      catch{preferenceWarning=true;return null;}
+    }
+  };
+  const bookDatabase=createVocabDatabase({...context,network:createNetwork({customBaseUrl:updateSource()})});
+  // A failed initial book read must not prevent offline hydro practice.
+  let firstRead=true;
+  const db={...bookDatabase,async restore(){
+    if(!firstRead)return bookDatabase.restore();
+    firstRead=false;
+    try{return await bookDatabase.restore();}
+    catch{
+      return {manager:createVocabManager(context),available:EMBEDDED_CATALOG,skipped:['local']};
+    }
+  }};
+  const store = slot === 1 ? createStorage(resolver.ids) : createStorage(resolver.ids,
+    () => ({
+      getItem: k => localStorage.getItem(prefix + k),
+      setItem: (k,v) => localStorage.setItem(prefix + k,v)
+    }), {
+      progressKey,
+      database: createDatabase(resolver.ids, {
+        factory: () => ({open: (name,version) => indexedDB.open(prefix + name,version)})
+      }),
+      native: {backupAvailable:false}
+    });
   let {progress,settings,error}=await store.initialize();
   ui.storageOK=!error;
-  const syncPanel=createSyncPanel({
-    ids:ITEMS_BY_ID,native,open:openModal,close:closeModal,notify:showToast,replace:replaceData,
+  const syncPanel=slot !== 1 ? null : createSyncPanel({
+    ids:resolver.ids,native,open:openModal,close:closeModal,notify:showToast,replace:replaceData,
     local:()=>{
       const state=store.report();
-      return {progress,settings,revision:state.revision,safe:ui.storageOK && !state.conflict};
+      return {progress,settings,bookPreferences:preferences.preferences(),revision:state.revision,safe:ui.storageOK && !state.conflict};
     }
   });
+  const classroom=createClassPanel({
+    slot,ids:resolver.ids,replace:replaceData,notify:showToast,
+    otherBusy:()=>switching || !!syncPanel?.isBusy(),
+    local:()=>({progress,settings,revision:store.report().revision,
+      safe:ui.storageOK && !store.report().conflict,
+      canReplace:!ui.modalOpen && !ui.session && ['settings','home'].includes(ui.view)})
+  });
   const schedule=(pool=ITEMS,mode=ui.session?.mode)=>scheduler(pool,progress,settings,mode,{examMode});
-  const spelling=createSpelling(words,()=>schedule(words,'spelling'),record);
+  const centerRoot=document.createElement('div');
+  const center=createVocabCenter({
+    db,store:preferences,lookup:key=>resolver.lookup(progress,key),notify:showToast,
+    saveFile:native.filesAvailable?(name,json)=>native.exportFile(name,json):undefined,
+    onChanged(state){
+      applyRange(state);
+      if(ui.view!=='library'||browsing){browsing=false;renderApp();}
+    },
+    onBrowse(state){applyRange(state);browsing=true;renderApp();window.scrollTo(0,0);},
+    onStudy(state){
+      applyRange(center.snapshot());
+      startQuiz('en-zh',null,'library',!!state.readings);
+    }
+  });
+  // Filters restrict targets. Distractors may come from the full active book.
+  function applyRange({manager,bookId,items}){
+    builtinBook=bookId===EMBEDDED_CATALOG.defaultBookId;
+    bookName=manager.list().find(b=>b.id===bookId).name;
+    SECTIONS=builtinBook?DATA.sections:[{id:'book',title:bookName}];
+    sectionById=new Map(SECTIONS.map(s=>[s.id,s]));
+    allRows=resolver.project(manager.items('all')).map(row=>builtinBook?row:{
+      ...row,notes:row.notes||[],examples:row.examples||[],sectionId:'book',
+      sectionTitle:bookName,sections:SECTIONS
+    });
+    allIds=new Map(allRows.map(row=>[row.id,row]));
+    const wanted=new Set(items.map(row=>row.wordKey));
+    words=allRows.filter(row=>wanted.has(row.wordKey));
+    readings=allRows.filter(row=>row.kind==='reading');
+    ITEMS=words;
+    ITEMS_BY_ID=new Map([...words,...readings].map(row=>[row.id,row]));
+    totalItems=ITEMS.length;
+    ui.session=null;
+    ui.library={query:'',filter:'all',section:'all',expanded:null};
+    spelling=createSpelling(words,()=>schedule(words,'spelling'),record);
+  }
+  // Recompute history-dependent filters between sessions, never mid-answer.
+  function refreshRange(){
+    if(ui.session && ui.session.completed<ui.session.target)return;
+    const state=center.snapshot();
+    if(state.items.length!==words.length ||
+       state.items.some((row,i)=>row.wordKey!==words[i].wordKey))applyRange(state);
+  }
+  function scopedProgress(){
+    const active=new Set(ITEMS.map(row=>row.id));
+    return {...progress,history:progress.history.filter(e=>active.has(e.id)),
+      items:Object.fromEntries(Object.entries(progress.items).filter(([id])=>active.has(id)))};
+  }
   const audio=createAudio({notify:message=>showToast(message,4200),
     adapter:native.android ? window.Capacitor.Plugins?.OfflineTTS : null});
   const statusOf=item=>schedule().statusOf(item);
   const isWeak=item=>schedule().isWeak(item);
   const getWeakItems=n=>schedule().getWeakItems(n);
-  const statsApi=()=>statistics(ITEMS,progress,settings,isWeak);
+  const statsApi=()=>statistics(ITEMS,scopedProgress(),settings,isWeak);
   const getStats=()=>statsApi().getStats();
   const getActivity=()=>statsApi().getActivity();
   const getMasteryBuckets=()=>statsApi().getMasteryBuckets();
@@ -2559,6 +3909,7 @@ function androidUpdates(native, plugin) {
   function persist() {
     try {
       const warning=store.save(progress,settings);
+      classroom.dirty();
       ui.storageOK=true;
       if (warning) showToast('进度已保存，快照失败，请导出备份');
     } catch {
@@ -2650,9 +4001,10 @@ function androidUpdates(native, plugin) {
   /* ————— Session ————— */
   function startQuiz(mode, focusId, from, reading = false) {
     if (!Object.hasOwn(MODES,mode)) return;
+    if(!focusId)refreshRange();
     if (focusId) reading = ITEMS_BY_ID.get(focusId)?.kind === 'reading';
     const pool = reading ? readings : words;
-    if (!pool.length) return;
+    if (!pool.length) {navigate('library');return showToast('当前范围没有可练习词条，请调整筛选');}
     const session = {
       mode,
       reading,
@@ -2703,7 +4055,11 @@ function androidUpdates(native, plugin) {
     session.recentIds.push(item.id);
     session.usedIds.push(item.id);
     if (session.recentIds.length > 10) session.recentIds = session.recentIds.slice(-10);
-    const optionData = session.mode === 'zh-en' ? choices(ITEMS,ITEMS_BY_ID,item) : null;
+    const optionData = session.mode === 'zh-en' ? choices(allRows,allIds,item) : null;
+    if(optionData && optionData.options.length<2){
+      session.mode='en-zh';
+      showToast('缺少可区分的选项，本组改为英译汉自测');
+    }
     session.current = {
       itemId: item.id,
       revealed: false,
@@ -2788,21 +4144,22 @@ function androidUpdates(native, plugin) {
     if (ui.view === 'quiz' && !ui.session) ui.view = 'home';
     document.body.dataset.view = ui.view;
     const updateBar = document.getElementById('updateBar');
-    if (updateBar) updateBar.hidden = ui.view !== 'home';
+    if (updateBar) updateBar.hidden = !['settings','home'].includes(ui.view);
     updateChrome();
     let markup = '';
     if (ui.view === 'home') markup = renderHome();
     else if (ui.view === 'quiz') markup = renderQuiz();
-    else if (ui.view === 'library') markup = renderLibrary();
+    else if (ui.view === 'library') markup = browsing ? '<button class="button button-secondary" data-nav="library">返回词库中心</button>'+renderLibrary() : '';
     else if (ui.view === 'spelling') markup = renderSpelling();
     else if (ui.view === 'settings') markup = renderSettings();
     else if (ui.view === 'progress') markup = renderProgress();
     else markup = renderHome();
     main.innerHTML = markup;
-    if (ui.view==='settings') syncPanel.refresh();
+    if (ui.view==='settings') {updateStatus({});syncPanel?.refresh();classroom.refresh();}
     updateChrome();
     if (ui.view === 'library') {
-      renderLibraryResults();
+      if(browsing) renderLibraryResults();
+      else {main.append(centerRoot);center.refresh();}
     }
     if (ui.view === 'quiz') {
       // Keep controls outside the transformed swipe card so fixed positioning
@@ -2828,7 +4185,7 @@ function androidUpdates(native, plugin) {
 
   function updateDocumentTitle() {
     const titles = {
-      home: 'HydroVocab · 水文专业英语 3 日突击',
+      home: 'HydroVocab · 词汇学习',
       quiz: '学习中 · HydroVocab',
       library: '词库 · HydroVocab',
       spelling: '拼写 · HydroVocab',
@@ -2963,14 +4320,14 @@ function androidUpdates(native, plugin) {
     return `<div class="page view">
       <section class="hero">
         <div class="hero-copy">
-          <span class="eyebrow">3 天冲刺 · 水文专业英语</span>
-          <h1>今天，再记 <em>${settings.dailyGoal}</em> 个<br>专业词汇</h1>
+          <span class="eyebrow">档案 ${slot} · ${esc(bookName)}</span>
+          <h1>今天，再记 <em>${settings.dailyGoal}</em> 个<br>词汇</h1>
           <p class="hero-desc">${MODES['en-zh'].instruction}。作答前不显示释义与解析，错词和犹豫词会优先回到你面前。</p>
           <div class="hero-actions">
             ${
               canResume
                 ? `<button class="button button-primary" type="button" data-action="resume-quiz">${icon('bolt', 18)}继续本组 · ${session.completed}/${session.target}</button>`
-                : `<button class="button button-primary" type="button" data-action="start" data-mode="en-zh">${icon('bolt', 18)}开始英译汉 · ${SESSION_SIZE} 词</button>`
+                : `<button class="button button-primary" type="button" data-action="start" data-mode="en-zh">${icon('bolt', 18)}开始英译汉 · ${Math.min(words.length,SESSION_SIZE)} 词</button>`
             }
             <button class="button button-ghost" type="button" data-action="start" data-mode="zh-en">汉译英</button>
           </div>
@@ -2987,7 +4344,7 @@ function androidUpdates(native, plugin) {
           </div>
           <div class="hero-progress-copy">
             <strong>今日已练 ${stats.todayCount} / ${settings.dailyGoal} 词</strong>
-            <span>每组 ${SESSION_SIZE} 词 · 约 4 分钟</span>
+            <span>每组 ${Math.min(words.length,SESSION_SIZE)} 词 · 约 4 分钟</span>
             <div class="hero-bars" aria-hidden="true">${todayBars}</div>
           </div>
         </div>
@@ -3022,7 +4379,7 @@ function androidUpdates(native, plugin) {
             <span class="eyebrow">Choose a mode</span>
             <h2>今天练哪一种？</h2>
           </div>
-          <span class="section-hint">每组 ${SESSION_SIZE} 词</span>
+          <span class="section-hint">每组 ${Math.min(words.length,SESSION_SIZE)} 词</span>
         </div>
         ${modeCards}
       </section>
@@ -3079,7 +4436,7 @@ function androidUpdates(native, plugin) {
 
       ${installBanner}
 
-      <section class="exam-strip">
+      <section class="exam-strip" ${builtinBook?"":"hidden"}>
         <span class="eyebrow">考试构成 · 第 13 页</span>
         <p><strong>成绩构成</strong> · ${esc(DATA.meta.exam.composition || '平时成绩 45%；期末成绩 55%')}</p>
         <p>${esc(DATA.meta.exam.scope || '英译汉、汉译英、句子与段落翻译、英文简答和看图描述。')}</p>
@@ -3395,7 +4752,7 @@ function androidUpdates(native, plugin) {
     const stats = getStats();
     return `<div class="library-page view">
       <section class="library-hero">
-        <h1>课程词库</h1>
+        <h1>${esc(bookName)}</h1>
         <p>共 ${totalItems} 条 · 支持中英文搜索，点开可看音标、释义与课堂笔记</p>
         <div class="library-hero-stats">
           <div><strong>${stats.seen}</strong><span>已复习</span></div>
@@ -3608,6 +4965,7 @@ function androidUpdates(native, plugin) {
 
   /* ————— Rendering: progress ————— */
   function renderSpelling() {
+    if(!words.length)return '<button class="button button-secondary" data-nav="library">当前范围无单词，返回词库中心</button>';
     const {item,index,total,answer:spellingAnswer,result} = spelling.current();
     if (!item) return '<p>暂无可练习的单词。</p>';
     const spellingChecked = !!result, right = result?.right;
@@ -3625,7 +4983,7 @@ function androidUpdates(native, plugin) {
         ${spellingChecked && !right ? '<button class="button button-secondary" type="button" data-action="spell-retry">重拼本词（不重复计分）</button>' : ''}
       </form>
       ${spellingChecked ? audioButton(item) : ''}
-      <p>${spellingSummary(progress)} · 本词掌握度 ${state?.mastery.spelling ?? 0}/5</p>
+      <p>${spellingSummary(scopedProgress())} · 本词掌握度 ${state?.mastery.spelling ?? 0}/5</p>
       <p>${!ui.storageOK ? '写入失败，请导出进度' : due ? '下次拼写复习 · '+new Date(due).toLocaleString('zh-CN') : '首次提交后安排复习'}</p>
     </section>`;
   }
@@ -3692,7 +5050,7 @@ function androidUpdates(native, plugin) {
         <section class="panel panel-pad">
           <div class="panel-head">
             <div><h3>近 7 天练习</h3><p>按反馈次数统计</p></div>
-            <span class="mini-tag">${progress.history.length} 次</span>
+            <span class="mini-tag">${scopedProgress().history.length} 次</span>
           </div>
           <div class="chart" aria-label="近七天学习次数图表">
             ${activity
@@ -3713,13 +5071,13 @@ function androidUpdates(native, plugin) {
           <div><h3>掌握度分布</h3><p>“认识”会升级，“模糊 / 不认识”会降级</p></div>
           <span class="mini-tag">${stats.masteryPercent}%</span>
         </div>
-        <p class="storage-note">自评熟悉度 ${stats.familiarity}（认识占比）<br>选择题首次正确率 ${stats.accuracy}（${stats.correct}/${stats.attempts}）<br>${spellingSummary(progress)}<br>英译汉已掌握 ${stats.en} 词 · 汉译英已掌握 ${stats.zh} 词<br>综合掌握按两方向较低等级计算，均达 4 级算已掌握。</p>
+        <p class="storage-note">自评熟悉度 ${stats.familiarity}（认识占比）<br>选择题首次正确率 ${stats.accuracy}（${stats.correct}/${stats.attempts}）<br>${spellingSummary(scopedProgress())}<br>英译汉已掌握 ${stats.en} 词 · 汉译英已掌握 ${stats.zh} 词<br>综合掌握按两方向较低等级计算，均达 4 级算已掌握。</p>
         <div class="mastery-bars">
           ${buckets
             .map(
               (bucket) => `<div class="mastery-row">
                 <span>${bucket.label}</span>
-                <div class="mastery-track"><i style="width:${Math.round((bucket.value / totalItems) * 100)}%"></i></div>
+                <div class="mastery-track"><i style="width:${Math.round((bucket.value / Math.max(1,totalItems)) * 100)}%"></i></div>
                 <b>${bucket.value}</b>
               </div>`,
             )
@@ -3733,6 +5091,40 @@ function androidUpdates(native, plugin) {
     </div>`;
   }
 
+  function updateStatus(fields){
+    Object.assign(updates,fields);
+    const output=document.getElementById('software-status');
+    if(!output)return;
+    output.textContent=[
+      '本机 APK '+updates.apk+' · 前端 '+APP_VERSION,
+      updates.latest?'线上 APK '+updates.latest+' · 前端 '+updates.web:'',
+      updates.host?'已验证线路 '+updates.host:'',
+      updates.time?'上次检查 '+updates.time:'',
+      updates.status
+    ].filter(Boolean).join('\n');
+    document.getElementById('software-check').disabled=updates.busy;
+  }
+
+  async function checkSoftware(){
+    if(!updater||updates.busy)return;
+    if(!ui.storageOK||store.report().conflict)return updateStatus({status:'请先导出并核对本地存档'});
+    updateStatus({busy:true,status:'正在检查更新…',host:'',web:'',latest:''});
+    try{
+      const result=await updater.check();
+      const labels={
+        current:'已是最新版本',disabled:'当前安装包未配置更新公钥',
+        offline:'更新检查失败，继续使用本地资源',
+        'apk-required':'发现新版 APK，请下载后覆盖安装，下载进度见系统通知',
+        'web-available':'发现前端更新，暂未下载成功，请重试',
+        'web-staged':'补丁已验证，点击下方按钮应用更新',
+        'vocabulary-updated':'内置词库已更新，下次打开生效'
+      };
+      updateStatus({status:labels[result.state]||'更新检查未完成'});
+      offerUpdate(result);
+    }catch{updateStatus({status:'检查失败，继续使用本地资源'});}
+    finally{updateStatus({busy:false,time:new Date().toLocaleString('zh-CN')});}
+  }
+
   function renderSettings() {
     const state = store.report();
     const saved = state.lastBackupAt ? new Date(state.lastBackupAt).toLocaleString('zh-CN') : '暂无';
@@ -3741,10 +5133,30 @@ function androidUpdates(native, plugin) {
     return `<div class="progress-page view">
       <section class="panel panel-pad">
         <div class="panel-head"><h1>设置与存档</h1><button class="button button-secondary" data-nav="progress">学习进度</button></div>
-        <p>已存档 ${state.studied} 词 · 共 ${totalItems} 词</p>
+        <button class="button button-primary" data-action="import-book">导入词库</button><p>当前档案已学 ${state.studied} 词 · 当前范围 ${totalItems} 词</p>
         <p>上次自动备份 · ${esc(saved)}</p>
       </section>
-      ${syncPanel.render()}
+      <section class="panel panel-pad">
+        <h3>当前本地档案 ${slot}</h3>
+        <p>1 号保留原进度与 GitHub 配置。其他档案仅保存在本机，请定期导出。切换无需密码，请勿与陌生人共用设备。</p>
+        <div class="modal-actions">
+          <select id="local-slot" aria-label="选择本地档案" style="min-height:48px;background:var(--surface);color:var(--ink)">
+            ${Array.from({length:100},(_,i)=>`<option value="${i+1}" ${i+1===slot?'selected':''}>档案 ${i+1}</option>`).join('')}
+          </select>
+          <button class="button button-secondary" data-action="switch-slot">切换档案</button>
+        </div>
+      </section>
+      ${updater?`<section class="panel panel-pad">
+        <div class="panel-head"><h3>软件更新</h3></div>
+        <p id="software-status" role="status" style="white-space:pre-line;overflow-wrap:anywhere"></p>
+        <button id="software-check" class="button button-primary" style="min-height:48px" data-action="check-software">检查软件更新</button>
+        <details><summary style="padding:14px 0">2.2.0 更新日志</summary>
+          <p>新增词库中心、六本考试词书、跨词书进度和分层筛选。支持导入 JSON、CSV、TXT 及独立档案。</p>
+        </details>
+        <button class="button button-secondary" style="min-height:48px" data-action="check-books">检查词库更新</button>
+      </section>`:''}
+      ${classroom.render()}
+      ${syncPanel?.render() ?? ''}
       <div class="progress-grid">
         <section class="panel panel-pad">
           <div class="panel-head">
@@ -3760,7 +5172,7 @@ function androidUpdates(native, plugin) {
           <div class="switch-row" style="border-top:1px solid var(--line)">
             <div class="switch-copy">
               <strong>每日目标</strong>
-              <span>当前 ${settings.dailyGoal} 词 / 天 · 每组 ${SESSION_SIZE} 词</span>
+              <span>当前 ${settings.dailyGoal} 词 / 天 · 每组 ${Math.min(words.length,SESSION_SIZE)} 词</span>
             </div>
             <div class="segmented" role="group" aria-label="每日目标词数">
               ${GOAL_OPTIONS.map(
@@ -3791,18 +5203,18 @@ function androidUpdates(native, plugin) {
           </div>
           <input id="importFile" type="file" accept="application/json,.json" hidden>
           <button class="button button-secondary" data-action="snapshots">恢复本地快照</button>
-          <div class="storage-note">${storeNote}<br>存储键：<code>${PROGRESS_KEY}</code></div>
+          <div class="storage-note">${storeNote}<br>存储键：<code>${progressKey}</code></div>
         </section>
       </div>
 
-      <section class="exam-strip">
+      <section class="exam-strip" ${builtinBook?"":"hidden"}>
         <span class="eyebrow">考试信息 · 来自笔记第 13 页</span>
         <p><strong>成绩构成：</strong>${esc(DATA.meta.exam.composition || '平时成绩 45%，期末成绩 55%')}</p>
         <p><strong>期末题型：</strong>${esc(DATA.meta.exam.finalItems || '词汇翻译、句子翻译、段落翻译、英文简答、看图描述')}</p>
         <p><strong>考查范围：</strong>${esc(DATA.meta.exam.scope || '英译汉、汉译英；部分来自课文，部分来自科技论文。')}</p>
       </section>
 
-      <section class="panel panel-pad">
+      <section class="panel panel-pad" ${builtinBook?"":"hidden"}>
         <div class="panel-head"><div><h3>关于词库</h3><p>数据来源与音标说明</p></div><span class="mini-tag">${totalItems} 条</span></div>
         <p style="color:var(--muted);font-size:11px;line-height:1.75">${esc(DATA.meta.notice)}</p>
         <p style="color:var(--muted-2);font-size:10px;line-height:1.7;margin-top:6px">音标来源：${esc(DATA.meta.phoneticCredit)}。释义、笔记、章节均取自你提供的课程整理资料。</p>
@@ -3845,6 +5257,8 @@ function androidUpdates(native, plugin) {
 
   /* ————— Chrome / nav / interactions ————— */
   function navigate(view) {
+    refreshRange();
+    if(view==='library') browsing=false;
     if (view === 'study') {
       if (ui.session && ui.session.completed < ui.session.target) resumeQuiz();
       else startQuiz('en-zh');
@@ -3966,7 +5380,7 @@ function androidUpdates(native, plugin) {
 
   function closeModal() {
     if (!ui.modalOpen) return;
-    syncPanel.dismiss();
+    syncPanel?.dismiss();
     ui.modalOpen = false;
     document.body.classList.remove('modal-open');
     modalRoot.innerHTML = '';
@@ -4147,7 +5561,7 @@ function androidUpdates(native, plugin) {
   }
   function previewImport(text) {
     try {
-      openImportConfirm(decode(JSON.parse(text.replace(/^\uFEFF/,'')),ITEMS_BY_ID));
+      openImportConfirm(decode(JSON.parse(text.replace(/^\uFEFF/,'')),resolver.ids));
     } catch (err) { showToast(err instanceof SyntaxError?'JSON 格式错误':err.message); }
   }
   async function importFile(file) {
@@ -4405,8 +5819,21 @@ function androidUpdates(native, plugin) {
       if (!actionTarget) return;
       const action = actionTarget.dataset.action;
       switch (action) {
+        case 'check-software': void checkSoftware();break;
+        case 'check-books':
+          navigate('library');
+          centerRoot.querySelector('[data-vc=refresh]')?.click();
+          break;
+        case 'import-book': center.pick();break;
+        case 'switch-slot':
+          void switchSlot();
+          break;
+        case 'class-sync':
+          void classroom.run(actionTarget.dataset.op);
+          break;
         case 'sync':
-          void syncPanel.run(actionTarget.dataset.sync);
+          if (classroom.active() || classroom.busy()) return showToast('使用 GitHub 前请先退出班级同步');
+          if (!switching) void syncPanel?.run(actionTarget.dataset.sync);
           break;
         case 'listen':
           listen(actionTarget);
@@ -4548,7 +5975,7 @@ function androidUpdates(native, plugin) {
 
     window.addEventListener('storage', (event) => {
 
-      if (event.key===PROGRESS_KEY || event.key===null) {
+      if (event.key===progressKey || event.key===null) {
         if (!ui.storageOK) return;
         ({progress,settings,error}=store.load());
         ui.storageOK=!error;
@@ -4582,6 +6009,8 @@ function androidUpdates(native, plugin) {
       const app = window.Capacitor.Plugins.App;
       let lastBack = 0;
       const onBack = () => {
+        if(center.closePreview())return;
+        if(ui.view==='library'&&browsing&&!ui.modalOpen)return navigate('library');
         if (ui.modalOpen) return closeModal();
         if (ui.view === 'quiz') return exitQuiz();
         if (ui.view !== 'home') {
@@ -4612,8 +6041,8 @@ function androidUpdates(native, plugin) {
       renderApp();
     }
     setTimeout(() => {
-      if (ui.isSingleFile && ui.storageOK) {
-        showToast('离线模式已就绪，可直接断网使用', 2600);
+      if (!preferenceWarning && !native.android && ui.isSingleFile && ui.storageOK && navigator.onLine) {
+        showToast('本地词库已就绪，断网也可学习', 2600);
       }
     }, 700);
   }
@@ -4622,9 +6051,10 @@ function androidUpdates(native, plugin) {
     if (result.vocabulary) showToast('词库已更新，下次启动生效');
     const apk = result.state === 'apk-required';
     if (!apk && result.state !== 'web-staged') return;
+    document.getElementById('updateBar')?.remove();
     const bar = document.createElement('aside');
     bar.id = 'updateBar';
-    bar.hidden = ui.view !== 'home';
+    bar.hidden = !['settings','home'].includes(ui.view);
     bar.style.cssText = 'position:fixed;bottom:calc(84px + env(safe-area-inset-bottom,0px));left:4%;right:4%;z-index:90;display:flex;flex-wrap:wrap;gap:6px;background:#075766;color:white;padding:10px;border-radius:16px';
     function action(label, handler, href) {
       const el = document.createElement(href ? 'a' : 'button');
@@ -4642,7 +6072,7 @@ function androidUpdates(native, plugin) {
       result.urls.forEach((url, i) => action(i ? '镜像 ' + i : '下载 APK ' + result.version, null, url));
     } else {
       const apply = action('发现新版本 ' + result.webVersion + '，点击应用更新', async () => {
-        const blocked = () => ui.view !== 'home' || ui.modalOpen || pickingDocument ||
+        const blocked = () => !['home','settings'].includes(ui.view) || ui.modalOpen || pickingDocument || switching || classroom.busy() || syncPanel?.isBusy() ||
           (ui.session && ui.session.completed < ui.session.target);
         if (blocked()) return showToast('请先结束本组练习并关闭弹窗');
         apply.disabled = true;
@@ -4663,7 +6093,10 @@ function androidUpdates(native, plugin) {
     document.body.append(bar);
   }
 
+  await center.mount(centerRoot);
+  applyRange(center.snapshot());
   init();
+  if(preferenceWarning)showToast('无法读取词书筛选，已显示全部词汇。学习进度保留。',4200);
   // An unconfirmed trial is discarded by Android after 20 seconds.
   if (updater && ui.storageOK && !store.report().conflict) {
     if (live && main.childElementCount) {
@@ -4674,7 +6107,7 @@ function androidUpdates(native, plugin) {
         if (err?.code !== 'NOT_READY') return;
       }
     }
-    updater.check().then(offerUpdate).catch(() => {});
+    void checkSoftware();
   }
 })().catch(() => {
   const root = document.getElementById('main');

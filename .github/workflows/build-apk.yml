@@ -34,6 +34,9 @@ jobs:
           distribution: temurin
           java-version: '21'
 
+      - name: Embed the offline book index without dictionary payloads
+        run: python3 tools/release_books.py embed
+
       - name: Embed update public key and channel when configured
         if: vars.UPDATE_PUBLIC_KEY != ''
         env:
@@ -51,8 +54,8 @@ jobs:
             exit 1
           fi
           echo "APP_VERSION=$version" >> "$GITHUB_ENV"
-          # Reserve versionCodes 1 and 2 for the locally signed builds.
-          echo "ANDROID_VERSION_CODE=$((GITHUB_RUN_NUMBER + 2))" >> "$GITHUB_ENV"
+          # Local builds have already used version codes through 9.
+          echo "ANDROID_VERSION_CODE=$((GITHUB_RUN_NUMBER + 9))" >> "$GITHUB_ENV"
           if [[ -f package-lock.json ]]; then
             npm ci --ignore-scripts --no-audit --no-fund
           else
@@ -233,6 +236,7 @@ jobs:
           UPDATE_BASE_URL: ${{ vars.UPDATE_BASE_URL }}
         run: |
           set -euo pipefail
+          python3 tools/release_books.py embed
           python3 tools/configure_updates.py configure
           npm test
 
@@ -284,6 +288,15 @@ jobs:
             for file in version.json version.sig vocabulary.json web-update.zip; do
               git show "HEAD:updates/$file" > "$RUNNER_TEMP/previous/$file"
             done
+            if git cat-file -e HEAD:updates/catalog.json || git cat-file -e HEAD:updates/catalog.sig; then
+              mkdir "$RUNNER_TEMP/previous-books"
+              for file in catalog.json catalog.sig; do
+                git show "HEAD:updates/$file" > "$RUNNER_TEMP/previous-books/$file"
+              done
+            elif [[ -n "$(git ls-tree HEAD -- updates/books)" ]]; then
+              echo "::error::Published dictionaries have no signed catalog"
+              exit 1
+            fi
           fi
 
       - name: Build resources and reject stale versions
@@ -292,9 +305,10 @@ jobs:
           MIRROR: ${{ vars.UPDATE_APK_MIRROR }}
         run: |
           set -euo pipefail
+          python3 tools/build_books.py --out dist/book-release
           args=()
           if [[ -n "${MIRROR:-}" ]]; then args+=(--apk-url "$MIRROR"); fi
-          python3 tools/build_update.py "${args[@]}" --apk-url "$APK_URL"
+          python3 tools/build_update.py --min-apk-version 2.2.0 "${args[@]}" --apk-url "$APK_URL"
           if [[ -d "$RUNNER_TEMP/previous" ]]; then
             python3 tools/sign_update.py verify --public android/app/src/main/assets/update-public.der --dir "$RUNNER_TEMP/previous"
             python3 tools/configure_updates.py guard "$RUNNER_TEMP/previous" dist/updates
@@ -305,7 +319,14 @@ jobs:
         env:
           UPDATE_SIGNING_PRIVATE_KEY: ${{ secrets.UPDATE_SIGNING_PRIVATE_KEY }}
           UPDATE_SIGNING_PASSWORD: ${{ secrets.UPDATE_SIGNING_PASSWORD }}
-        run: python3 tools/sign_update.py sign --public android/app/src/main/assets/update-public.der
+        run: |
+          set -euo pipefail
+          previous=()
+          if [[ -d "$RUNNER_TEMP/previous-books" ]]; then
+            previous=(--previous "$RUNNER_TEMP/previous-books")
+          fi
+          python3 tools/release_books.py sign "${previous[@]}"
+          python3 tools/sign_update.py sign --public android/app/src/main/assets/update-public.der
 
       - name: Verify and publish one atomic branch commit
         if: steps.published.outputs.ready == 'true'
@@ -314,14 +335,19 @@ jobs:
         run: |
           set -euo pipefail
           python3 tools/sign_update.py verify --public android/app/src/main/assets/update-public.der
-          if [[ -f "$RUNNER_TEMP/previous/version.json" ]] && cmp -s "$RUNNER_TEMP/previous/version.json" dist/updates/version.json; then
+          python3 tools/release_books.py verify
+          if cmp -s "$RUNNER_TEMP/previous/version.json" dist/updates/version.json &&
+             cmp -s "$RUNNER_TEMP/previous-books/catalog.json" dist/book-release/catalog.json; then
             echo "Identical signed release already published." >> "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
           cd "$RUNNER_TEMP/hv-channel"
           mkdir updates
           cp "$GITHUB_WORKSPACE"/dist/updates/{version.json,version.sig,vocabulary.json,web-update.zip} updates/
-          git -c core.autocrlf=false add -- updates
+          cp "$GITHUB_WORKSPACE"/dist/book-release/{catalog.json,catalog.sig} updates/
+          mkdir updates/books
+          cp "$GITHUB_WORKSPACE"/dist/book-release/books/*.json updates/books/
+          git -c core.autocrlf=false add -- updates/{version.json,version.sig,vocabulary.json,web-update.zip,catalog.json,catalog.sig} updates/books/*.json
           git -c 'user.name=github-actions[bot]' -c 'user.email=41898282+github-actions[bot]@users.noreply.github.com' commit -m "HydroVocab resources from $GITHUB_SHA"
           export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.https://github.com/.extraheader
           export GIT_CONFIG_VALUE_0="Authorization: Basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"

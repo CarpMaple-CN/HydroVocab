@@ -223,7 +223,7 @@ function createStorage(ids, access = () => globalThis.localStorage, options = {}
         }
         // Existing V1.1 pages already reload on a storage notification.
         if (!locked && best !== initial && typeof window !== 'undefined' && typeof StorageEvent === 'function') {
-          window.dispatchEvent(new StorageEvent('storage', {key: PROGRESS_KEY, newValue: raw}));
+          window.dispatchEvent(new StorageEvent('storage', {key: options.progressKey ?? PROGRESS_KEY, newValue: raw}));
         }
       }
     }
@@ -305,4 +305,60 @@ function createStorage(ids, access = () => globalThis.localStorage, options = {}
   }
   return {load, save, snapshots, initialize, flush, saveDurable, report, inspect: () => db.inspect()};
 }
-export { PROGRESS_KEY, createStorage, merge };
+
+// The original Android backup and GitHub vault belong only to personal slot 1.
+// Other namespaces cannot fall through to the primary local keys or database.
+function createProfileStorage(resolver,{access=()=>globalThis.localStorage,
+    factory=()=>globalThis.indexedDB,native}={}) {
+  const {scope,ids}=resolver;
+  if (!/^hydrovocab\.v22\.(guest|personal|class)\.[A-Za-z0-9_-]{1,80}$/.test(scope) ||
+      typeof ids?.resolveWordKey!=='function') throw Error('档案标识无效');
+  const primary=scope==='hydrovocab.v22.personal.1';
+  const prefix=primary?'':scope+'.';
+  const scoped=()=>({
+    getItem:key=>access().getItem(prefix+key),
+    setItem:(key,value)=>access().setItem(prefix+key,value)
+  });
+  const database=createDatabase(ids,{factory:()=>({
+    open:(name,version)=>factory().open(prefix+name,version)
+  })});
+  const progressKey=prefix+PROGRESS_KEY;
+  const store=createStorage(ids,scoped,{database,progressKey,
+    native:primary?native:{backupAvailable:false}});
+  const key=scope+'.bookPreferences';
+  function preferences(){
+    const value=access().getItem(key);
+    return value===null?null:bookPreferences(JSON.parse(value));
+  }
+  function selectBook({bookId,tags=[],unmastered=false,wrong=false,due=false}){
+    const value=bookPreferences({bookId,tags,unmastered,wrong,due,updatedAt:iso()});
+    return savePreferences(value);
+  }
+  // Remote preferences are applied only after the caller confirms a pull.
+  function savePreferences(value){
+    const checked=bookPreferences(value);
+    const raw=JSON.stringify(checked);
+    access().setItem(key,raw);
+    if(access().getItem(key)!==raw)throw Error('词书设置保存失败');
+    return checked;
+  }
+  return Object.freeze({...store,scope,progressKey,preferences,selectBook,savePreferences});
+}
+
+// Strict, bounded metadata only. No definitions, display names or credentials.
+function bookPreferences(input){
+  const fields=['bookId','tags','unmastered','wrong','due','updatedAt'];
+  const validTags=['syllabus','high_frequency','polysemy','confusable','professional',
+    'phrase','reading','custom'];
+  if (!input || typeof input!=='object' || Array.isArray(input) ||
+      Object.keys(input).length!==fields.length || !fields.every(k=>Object.hasOwn(input,k)) ||
+      typeof input.bookId!=='string' || !/^[a-z][a-z0-9-]{0,63}$/.test(input.bookId) ||
+      !Array.isArray(input.tags) || input.tags.length>validTags.length ||
+      !input.tags.every(t=>validTags.includes(t)) || new Set(input.tags).size!==input.tags.length ||
+      !['unmastered','wrong','due'].every(k=>typeof input[k]==='boolean') ||
+      typeof input.updatedAt!=='string' || !Number.isFinite(Date.parse(input.updatedAt)) ||
+      new Date(input.updatedAt).toISOString()!==input.updatedAt) throw Error('词书设置格式错误');
+  const {bookId,tags,unmastered,wrong,due,updatedAt}=input;
+  return {bookId,tags:[...tags],unmastered,wrong,due,updatedAt};
+}
+export { PROGRESS_KEY, createStorage, merge, createProfileStorage, bookPreferences };

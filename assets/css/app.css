@@ -1882,3 +1882,49 @@ html, button, a, input, select {touch-action:manipulation}
   .quiz-progress-track,.mastery-track {background:var(--line)}
   .topbar,.bottom-nav,.panel,.modal-card {box-shadow:none}
 }
+
+/* Vocabulary center and native file preview */
+.vc-center,.vc-dialog{color:var(--ink);overflow-wrap:anywhere;font-family:var(--font-sans)}
+.vc-center{display:grid;gap:18px;width:min(100%,760px);min-width:0;margin:auto;padding-bottom:calc(100px + var(--safe-bottom));grid-template-columns:minmax(0,1fr)}
+.vc-center header{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.vc-center h1,.vc-center h2,.vc-center h3,.vc-center h4,.vc-dialog h2{margin:0;font-weight:750;line-height:1.35}
+.vc-center h1,.vc-dialog h2{font-size:22px}
+.vc-center h3{font-size:16px}
+.vc-center h4{font-size:15px}
+.vc-center button,.vc-dialog button,.vc-dialog summary,.vc-dialog label{min-height:48px;min-width:48px;touch-action:manipulation}
+.vc-center button,.vc-dialog button{border:1px solid var(--line-strong);border-radius:15px;padding:9px 13px;background:var(--surface);font:600 14px/1.4 var(--font-sans);color:var(--primary-deep);cursor:pointer}
+.vc-center button:disabled,.vc-dialog button:disabled{cursor:default;opacity:.66}
+.vc-center button:active:not(:disabled),.vc-dialog button:active:not(:disabled){transform:translateY(1px)}
+.vc-center button:focus-visible,.vc-dialog :focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+.vc-center [data-vc=import],.vc-dialog [type=submit],.vc-center [aria-pressed=true]{background:#006782;border-color:#006782;color:white}
+.vc-focus{background:radial-gradient(ellipse at 100% 0,#00beb777,transparent 68%),linear-gradient(135deg,#005975,#092d58);border-radius:24px;padding:20px;color:white}
+.vc-focus h2{font-size:23px;color:white;margin-top:6px}
+.vc-meter{height:6px;border-radius:8px;background:#ffffff38;overflow:hidden;margin:16px 0}
+.vc-meter i{display:block;height:100%;background:#7ffad8}
+.vc-stats{display:grid;grid-template-columns:repeat(3,1fr);margin:14px 0 18px;text-align:center;font-size:13px;color:#d6f5ff}
+.vc-stats b{display:block;color:white;font-size:21px;font-variant-numeric:tabular-nums}
+.vc-stats span+span{border-left:1px solid #ffffff30}
+.vc-pair,.vc-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.vc-focus button{background:#ffffff13;border-color:#ffffff66;color:white}
+.vc-focus [data-vc=study]{background:#90f8d6;border-color:transparent;color:#043c50}
+.vc-focus [data-vc=readings]{width:100%;margin-top:10px}
+.vc-tags{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0 6px}
+.vc-tags button{border-radius:28px}
+.vc-center p,.vc-card small,.vc-dialog p{font-size:13px;color:var(--muted);line-height:1.65;margin:6px 0}
+.vc-center [data-report]{font-size:14px;color:var(--primary-deep)}
+.vc-center [data-report]:empty{display:none}
+.vc-grid{margin-top:10px;grid-template-columns:repeat(auto-fit,minmax(min(135px,100%),1fr))}
+.vc-card{display:flex;flex-direction:column;gap:6px;padding:14px;background:var(--surface);border:1px solid var(--line);border-radius:18px;box-shadow:var(--shadow-sm)}
+.vc-card[data-current=true]{border-color:var(--primary);background:var(--primary-softer)}
+.vc-card small{margin:0 0 auto}
+.vc-card button{width:100%;padding-inline:6px}
+.vc-card [data-vc=remove]{color:var(--danger);background:transparent;border-color:transparent}
+.vc-dialog{width:min(92vw,440px);max-height:82vh;max-height:82dvh;overflow:auto;overscroll-behavior:contain;border:1px solid var(--line);border-radius:22px;padding:20px;background:var(--surface);margin:auto}
+.vc-dialog::backdrop{background:rgba(3,25,43,.58)}
+.vc-dialog form{display:grid;gap:10px;grid-template-columns:minmax(0,1fr)}
+.vc-dialog label{display:flex;align-items:center;gap:8px;font-size:14px}
+.vc-dialog input[name=title]{min-width:0;flex:1;min-height:48px;border-radius:12px;background:var(--surface-soft);color:var(--ink);border:1px solid var(--line-strong);padding:10px;font-size:16px}
+.vc-dialog input[type=checkbox]{width:20px;height:20px;accent-color:#007a80}
+.vc-dialog summary{cursor:pointer;line-height:48px}
+@media(prefers-color-scheme:dark){.vc-center [aria-pressed=true],.vc-center [data-vc=import],.vc-dialog [type=submit]{background:#80ebd8;color:#062c3b;border-color:transparent}}
+
