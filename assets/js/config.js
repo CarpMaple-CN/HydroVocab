@@ -4,8 +4,8 @@ const CONFIG = Object.freeze({
   appName: 'HydroVocab',
   // Native builds must read the installed version through Capacitor App.
   apkBuildVersion: '2.2.1',
-  webVersion: '3.0.0',
-  vocabVersion: '1',
+  webVersion: '3.1.0',
+  vocabVersion: '2',
   storage: Object.freeze({
     schemaVersion: 2,
     progressKey: 'hydrovocab.progress.v2',

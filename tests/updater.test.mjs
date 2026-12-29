@@ -25,7 +25,7 @@ function setup(min='2.0.0') {
     key:keys.privateKey,padding:constants.RSA_PKCS1_PSS_PADDING,saltLength:32
   }).toString('base64'));
   const log = [];
-  const updater = createUpdater(data,{publicKey,webVersion:'1.1.0',
+  const updater = createUpdater(data,{publicKey,vocabVersion:'1',webVersion:'1.1.0',
     native:{android:true,appInfo:async()=>({version:'2.0.0'})},
     network:{first:work=>work(async name=>files[name])},
     cache:{read:async()=>null,save:async value=>log.push(value.version)},

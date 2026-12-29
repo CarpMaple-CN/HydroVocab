@@ -1,3 +1,4 @@
+import { createVoicePack } from './voicePack.js';
 import { createRadioPlayer, radioDefaults } from './radioPlayer.js';
 import { createPaper, previewPaper, paperModes, paperRanges } from './printExport.js';
 import { createClozeMode, renderClozeDetails } from './clozeMode.js';
@@ -282,8 +283,28 @@ function androidUpdates(native, plugin, report) {
     return {...progress,history:progress.history.filter(e=>active.has(e.id)),
       items:Object.fromEntries(Object.entries(progress.items).filter(([id])=>active.has(id)))};
   }
-  const audio=createAudio({notify:message=>showToast(message,4200),
-    adapter:native.android ? window.Capacitor.Plugins?.OfflineTTS : null});
+  function paintVoice({status,busy,installed}){
+    const line=document.getElementById('voice-status');
+    if(!line)return;
+    line.textContent=status;
+    const dl=document.getElementById('voice-install');
+    dl.disabled=busy;
+    dl.textContent=installed?'重新下载':'下载中英文离线包';
+    document.getElementById('voice-import').disabled=busy;
+    for(const button of document.querySelectorAll('[data-voice-test]'))button.disabled=busy||!installed;
+  }
+  const voice=createVoicePack({changed:paintVoice});
+  // Unlock Web Audio in the actual tap, before any asynchronous voice loading.
+  function trainingAudio(notify){
+    const host={
+      get speechSynthesis(){return voice.state().installed?null:window.speechSynthesis;},
+      get SpeechSynthesisUtterance(){return window.SpeechSynthesisUtterance;}
+    };
+    const engine=createAudio({host,adapter:voice,notify:msg=>notify(voice.state().installed?msg:
+      '请到设置 → 离线语音下载安装中英文语音包')});
+    return {...engine,play(item,state){voice.unlock();return engine.play(item,state);}};
+  }
+  const audio=trainingAudio(message=>showToast(message,4200));
   const statusOf=item=>schedule().statusOf(item);
   const isWeak=item=>schedule().isWeak(item);
   const getWeakItems=n=>schedule().getWeakItems(n);
@@ -542,7 +563,7 @@ function androidUpdates(native, plugin, report) {
     else if (ui.view === 'progress') markup = renderProgress();
     else markup = renderHome();
     main.innerHTML = markup;
-    if (ui.view==='settings') {updateStatus({});syncPanel?.refresh();classroom.refresh();}
+    if (ui.view==='settings') {paintVoice(voice.state());updateStatus({});syncPanel?.refresh();classroom.refresh();}
     updateChrome();
     if (ui.view === 'library') {
       if(browsing) renderLibraryResults();
@@ -1541,11 +1562,28 @@ function androidUpdates(native, plugin, report) {
         <p id="software-status" role="status" style="white-space:pre-line;overflow-wrap:anywhere"></p>
         <button id="software-check" class="button button-primary" style="min-height:48px" data-action="check-software">检查软件更新</button>
         <details><summary style="padding:14px 0">${esc(APP_VERSION)} 前端更新日志</summary>
-          <p>首页和词库中心新增磨耳朵、语境挖空和 A4 默写纸。支持导入例句、熟词僻义和易混辨析。</p>
-          <p>朗读需本机离线语音包，锁屏播放受系统限制。没有可用例句时自动切换普通训练。打印不可用时可复制文本。</p>
+          <p>设置中新增中英文离线语音包。可直接下载或从本地安装，断网后可用于单词发音和磨耳朵。锁屏播放仍受系统限制。</p>
+          <p>161 个水文词条均可练习语境挖空，部分词条补充了熟词僻义与易混辨析。保留 13 个数字与公式读法。</p>
         </details>
         <button class="button button-secondary" style="min-height:48px" data-action="check-books">检查词库更新</button>
       </section>`:''}
+      <section class="panel panel-pad">
+        <div class="panel-head"><h3>离线语音</h3></div>
+        <p id="voice-status" role="status"></p>
+        <p class="storage-note">英语和普通话 · 约 12 MB。首次下载需联网，之后优先使用本机语音包。朗读内容不上传。</p>
+        <button class="button button-primary" id="voice-install" data-action="voice-install">下载中英文离线包</button>
+        <div class="modal-actions">
+          <button class="button button-secondary" data-action="voice-test" data-voice-test="en-US">英语试听</button>
+          <button class="button button-secondary" data-action="voice-test" data-voice-test="zh-CN">中文试听</button>
+        </div>
+        <button class="button button-secondary" id="voice-import" data-action="voice-import">从本地文件安装</button>
+        <input type="file" hidden id="voice-file" accept=".tgz,.gz,application/gzip,application/octet-stream">
+        <details><summary style="padding:14px 0">手动下载及开源说明</summary>
+          <p>请用浏览器下载原包，无需解压。安装时会校验内容。</p>
+          <a href="https://registry.npmjs.org/@echogarden/espeak-ng-emscripten/-/espeak-ng-emscripten-0.3.5.tgz" target="_blank" rel="noopener noreferrer">下载原包 0.3.5</a>
+          <p>eSpeak NG · <a href="https://github.com/echogarden-project/espeak-ng-emscripten" target="_blank" rel="noopener noreferrer">Echogarden Emscripten</a> · GPL-3.0</p>
+        </details>
+      </section>
       ${classroom.render()}
       ${syncPanel?.render() ?? ''}
       <div class="progress-grid">
@@ -1831,7 +1869,7 @@ function androidUpdates(native, plugin, report) {
       return;
     }
     const player=createRadioPlayer({scope:profile.scope,notify:msg=>{fail(msg);showToast(msg,4000);},
-      adapter:native.android?window.Capacitor.Plugins?.OfflineTTS:null,onChange:paint});
+      audio:trainingAudio(msg=>{fail(msg);showToast(msg,4000);}),onChange:paint});
     const saved=player.checkpoint();
     const canResume=saved?.bookId===bookId&&!saved.ended&&['book','filtered','core','wrong'].includes(saved.range);
     const opts={...radioDefaults,...(canResume?saved.options:{})};
@@ -1882,7 +1920,7 @@ function androidUpdates(native, plugin, report) {
     toggle.onclick=()=>{
       if(!ready)return fail('请先选择有词条的范围');
       if(player.snapshot().playing)player.pause();
-      else{fail('锁屏后如遇中断，请返回此处继续播放');player.play();}
+      else{fail('锁屏后如遇中断，请返回此处继续播放');voice.unlock();player.play();}
     };
     let lock=null,requesting=false;
     async function wake(){
@@ -2371,6 +2409,14 @@ function androidUpdates(native, plugin, report) {
       switch (action) {
         case 'train-radio':case 'train-paper':case 'train-cloze':
           openTraining(action.slice(6));break;
+        case 'voice-install':audio.stop();void voice.install();break;
+        case 'voice-import':document.getElementById('voice-file').click();break;
+        case 'voice-test':{
+          const lang=actionTarget.dataset.voiceTest;
+          voice.unlock();
+          void audio.speakOffline(lang==='zh-CN'?'降水和地下水补给':'Precipitation and groundwater recharge',{lang});
+          break;
+        }
         case 'check-software': void checkSoftware();break;
         case 'check-books':
           navigate('library');
@@ -2505,6 +2551,12 @@ function androidUpdates(native, plugin, report) {
         ui.library.section = event.target.value;
         ui.library.expanded = null;
         renderApp();
+      }
+      if(event.target?.id==='voice-file'){
+        const file=event.target.files[0];
+        event.target.value='';
+        if(file){audio.stop();void voice.install(file);}
+        return;
       }
       if (event.target && event.target.id === 'importFile') {
         const file = event.target.files && event.target.files[0];

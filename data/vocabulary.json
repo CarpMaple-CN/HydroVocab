@@ -11,7 +11,7 @@
       "scope": "包括英译汉、汉译英（部分来自所学课文，部分来自科技论文）；英文简答指专业概念、专业现象的解释。",
       "handwritingHint": "英→汉；写满。"
     },
-    "notice": "词条取自课程笔记。原资料未提供例句与逐词音标；单词音标仅在离线词典数据可查时补充，短语/符号不臆造音标，无可靠数据时显示“音标暂缺”。",
+    "notice": "词条取自课程笔记。新增英文例句为练习编写，原资料未提供逐词音标；单词音标仅在离线词典数据可查时补充，短语/符号不臆造音标，无可靠数据时显示“音标暂缺”。",
     "phoneticCredit": "dictionaryapi.dev / Wiktionary (CC BY-SA 3.0)"
   },
   "sections": [
@@ -82,7 +82,9 @@
       "notes": [
         "课堂释义：降水"
       ],
-      "examples": [],
+      "examples": [
+        "The gauge recorded 30 mm of precipitation overnight."
+      ],
       "sections": [
         {
           "id": "sec-01",
@@ -122,7 +124,9 @@
         "植被"
       ],
       "notes": [],
-      "examples": [],
+      "examples": [
+        "Dense vegetation protected the bank from erosion."
+      ],
       "sections": [
         {
           "id": "sec-01",
@@ -162,7 +166,9 @@
       "notes": [
         "课堂释义：野外"
       ],
-      "examples": [],
+      "examples": [
+        "We measured the spring temperature in the field."
+      ],
       "sections": [
         {
           "id": "sec-01",
@@ -186,7 +192,10 @@
       ],
       "sourceRow": "3",
       "professionalExamples": [],
-      "collocations": []
+      "collocations": [],
+      "rareMeanings": [
+        "野外调查中的 field 指现场；flow field 中指空间分布的场。"
+      ]
     },
     {
       "id": "hv-004",
@@ -202,7 +211,9 @@
         "课堂释义：补给；地下水补给（水文地质常用义）",
         "地下水补给"
       ],
-      "examples": [],
+      "examples": [
+        "Winter rain provides most of the annual recharge."
+      ],
       "sections": [
         {
           "id": "sec-01",
@@ -230,7 +241,10 @@
       ],
       "sourceRow": "4",
       "professionalExamples": [],
-      "collocations": []
+      "collocations": [],
+      "confusableNotes": [
+        "infiltration / recharge：前者指水进入土壤，后者指水补充到含水层；入渗的水未必都能到达含水层。"
+      ]
     },
     {
       "id": "hv-005",
@@ -244,7 +258,9 @@
       "notes": [
         "课堂出现单复数对照"
       ],
-      "examples": [],
+      "examples": [
+        "Three monitoring wells surround the landfill."
+      ],
       "sections": [
         {
           "id": "sec-01",
@@ -268,7 +284,10 @@
       ],
       "sourceRow": "5",
       "professionalExamples": [],
-      "collocations": []
+      "collocations": [],
+      "forms": [
+        "wells"
+      ]
     },
     {
       "id": "hv-006",
@@ -280,7 +299,9 @@
         "干旱的"
       ],
       "notes": [],
-      "examples": [],
+      "examples": [
+        "Water is scarce in this arid valley."
+      ],
       "sections": [
         {
           "id": "sec-01",
@@ -318,7 +339,9 @@
       "notes": [
         "原文手写半连写，规范拼写 semiarid"
       ],
-      "examples": [],
+      "examples": [
+        "Grass covers much of the semiarid plateau."
+      ],
       "sections": [
         {
           "id": "sec-01",
@@ -359,7 +382,9 @@
         "原文“渗透性”标注；与 Unit 5 permeability 同义复现",
         "课堂标注符号 k"
       ],
-      "examples": [],
+      "examples": [
+        "The low permeability of the clay slowed the leak."
+      ],
       "sections": [
         {
           "id": "sec-01",
@@ -402,7 +427,9 @@
       "notes": [
         "课堂手写补充"
       ],
-      "examples": [],
+      "examples": [
+        "Record the weather conditions (rain, fog, snow, etc.) at each visit."
+      ],
       "sections": [
         {
           "id": "sec-01",
@@ -426,7 +453,10 @@
       ],
       "sourceRow": "9",
       "professionalExamples": [],
-      "collocations": []
+      "collocations": [],
+      "forms": [
+        "etc."
+      ]
     },
     {
       "id": "hv-010",
@@ -441,7 +471,9 @@
       "notes": [
         "拉丁文；1. = et alibi（and elsewhere，与其他地方、等地）；2. = et alia（and others）"
       ],
-      "examples": [],
+      "examples": [
+        "Chen et al. surveyed the river in June."
+      ],
       "sections": [
         {
           "id": "sec-02",
@@ -480,7 +512,9 @@
       "notes": [
         "拉丁文 = id est"
       ],
-      "examples": [],
+      "examples": [
+        "The tank was full, i.e., no storage space remained."
+      ],
       "sections": [
         {
           "id": "sec-02",
@@ -518,7 +552,9 @@
       "notes": [
         "拉丁文 = exempli gratia"
       ],
-      "examples": [],
+      "examples": [
+        "Some ions, e.g., sodium and calcium, occur in both samples."
+      ],
       "sections": [
         {
           "id": "sec-02",
@@ -557,7 +593,9 @@
       "notes": [
         "= versus"
       ],
-      "examples": [],
+      "examples": [
+        "Plot rainfall vs. time on the first graph."
+      ],
       "sections": [
         {
           "id": "sec-02",
@@ -596,7 +634,9 @@
       "notes": [
         "课堂标注“英（通过）”"
       ],
-      "examples": [],
+      "examples": [
+        "The sensor sends data via satellite."
+      ],
       "sections": [
         {
           "id": "sec-02",
@@ -634,7 +674,9 @@
       "notes": [
         "拉丁文 ibidem，引文注释用"
       ],
-      "examples": [],
+      "examples": [
+        "The second footnote uses ibid. to cite the same source."
+      ],
       "sections": [
         {
           "id": "sec-02",
@@ -672,7 +714,9 @@
       "notes": [
         "原文写作 Lb；规范符号 lb"
       ],
-      "examples": [],
+      "examples": [
+        "The sample weighed 2 lb before drying."
+      ],
       "sections": [
         {
           "id": "sec-02",
@@ -696,7 +740,10 @@
       ],
       "sourceRow": "7",
       "professionalExamples": [],
-      "collocations": []
+      "collocations": [],
+      "forms": [
+        "lb"
+      ]
     },
     {
       "id": "hv-017",
@@ -712,7 +759,9 @@
       "notes": [
         "【待核对】原文被划线划掉，未列入背诵；此处保留备查，= videlicet"
       ],
-      "examples": [],
+      "examples": [
+        "We measured two variables, viz. depth and velocity."
+      ],
       "sections": [
         {
           "id": "sec-02",
@@ -752,7 +801,9 @@
       "notes": [
         "【待核对】原文被划线划掉；= loco citato = in the place cited"
       ],
-      "examples": [],
+      "examples": [
+        "The note uses loc. cit. to refer to a previously cited passage."
+      ],
       "sections": [
         {
           "id": "sec-02",
@@ -1295,7 +1346,9 @@
       "notes": [
         "除法读法；课堂手写“除法：A 除以 B”"
       ],
-      "examples": [],
+      "examples": [
+        "If A is volume and B is time, A divided by B gives the average flow rate."
+      ],
       "sections": [
         {
           "id": "sec-03",
@@ -1319,7 +1372,10 @@
       ],
       "sourceRow": "14",
       "professionalExamples": [],
-      "collocations": []
+      "collocations": [],
+      "forms": [
+        "A divided by B"
+      ]
     },
     {
       "id": "hv-033",
@@ -1333,7 +1389,9 @@
       "notes": [
         "课堂手写“乘法：A multiply by B”；规范表达 multiply A by B"
       ],
-      "examples": [],
+      "examples": [
+        "For a rectangle with sides A and B, the area is A multiplied by B."
+      ],
       "sections": [
         {
           "id": "sec-03",
@@ -1357,7 +1415,10 @@
       ],
       "sourceRow": "15",
       "professionalExamples": [],
-      "collocations": []
+      "collocations": [],
+      "forms": [
+        "A multiplied by B"
+      ]
     },
     {
       "id": "hv-034",
@@ -1373,7 +1434,9 @@
       "notes": [
         "课堂手写“减法”"
       ],
-      "examples": [],
+      "examples": [
+        "The change in storage is inflow minus outflow."
+      ],
       "sections": [
         {
           "id": "sec-03",
@@ -1412,7 +1475,8 @@
         "课堂例句：five divided by two equals two point five"
       ],
       "examples": [
-        "five divided by two equals two point five"
+        "five divided by two equals two point five",
+        "Four plus six equals ten."
       ],
       "sections": [
         {
@@ -1449,7 +1513,9 @@
         "浓度"
       ],
       "notes": [],
-      "examples": [],
+      "examples": [
+        "The nitrate concentration rose after the storm."
+      ],
       "sections": [
         {
           "id": "sec-03",
@@ -1488,7 +1554,9 @@
         "课堂释义：含水层",
         "【释义提示】课堂旁注“不透水层”与 aquifer 本义矛盾，应为相邻 impervious 条目释义"
       ],
-      "examples": [],
+      "examples": [
+        "A thick sand aquifer supplies the town."
+      ],
       "sections": [
         {
           "id": "sec-03",
@@ -1532,7 +1600,9 @@
       "notes": [
         "课堂释义：排泄；水文常指河川径流量/泉流量"
       ],
-      "examples": [],
+      "examples": [
+        "River discharge peaked at midnight."
+      ],
       "sections": [
         {
           "id": "sec-04",
@@ -1556,7 +1626,10 @@
       ],
       "sourceRow": "1",
       "professionalExamples": [],
-      "collocations": []
+      "collocations": [],
+      "rareMeanings": [
+        "日常可指准许出院；河流测量中指单位时间通过断面的水量。"
+      ]
     },
     {
       "id": "hv-039",
@@ -1570,7 +1643,9 @@
       "notes": [
         "= evaporation + transpiration"
       ],
-      "examples": [],
+      "examples": [
+        "The model combines evaporation and plant water loss into evapotranspiration."
+      ],
       "sections": [
         {
           "id": "sec-04",
@@ -1609,7 +1684,9 @@
       "notes": [
         "课堂标注二者同义"
       ],
-      "examples": [],
+      "examples": [
+        "Reeds grow along the edge of the marsh."
+      ],
       "sections": [
         {
           "id": "sec-04",
@@ -1633,7 +1710,10 @@
       ],
       "sourceRow": "3",
       "professionalExamples": [],
-      "collocations": []
+      "collocations": [],
+      "forms": [
+        "marsh"
+      ]
     },
     {
       "id": "hv-041",
@@ -1647,7 +1727,9 @@
       "notes": [
         "课堂释义：千年"
       ],
-      "examples": [],
+      "examples": [
+        "The cave developed over several millennia."
+      ],
       "sections": [
         {
           "id": "sec-04",
@@ -1683,7 +1765,9 @@
         "径流"
       ],
       "notes": [],
-      "examples": [],
+      "examples": [
+        "The storm produced little runoff on the dry hillside."
+      ],
       "sections": [
         {
           "id": "sec-04",
@@ -1719,7 +1803,9 @@
         "蒸腾（植物蒸腾）"
       ],
       "notes": [],
-      "examples": [],
+      "examples": [
+        "Leaf pores regulate transpiration."
+      ],
       "sections": [
         {
           "id": "sec-04",
@@ -1743,7 +1829,10 @@
       ],
       "sourceRow": "8",
       "professionalExamples": [],
-      "collocations": []
+      "collocations": [],
+      "confusableNotes": [
+        "evaporation / transpiration：前者指水分蒸发，后者特指植物蒸腾。"
+      ]
     },
     {
       "id": "hv-044",
@@ -1755,7 +1844,9 @@
         "蒸发"
       ],
       "notes": [],
-      "examples": [],
+      "examples": [
+        "Wind increased evaporation from the lake."
+      ],
       "sections": [
         {
           "id": "sec-04",
@@ -1779,7 +1870,10 @@
       ],
       "sourceRow": "9",
       "professionalExamples": [],
-      "collocations": []
+      "collocations": [],
+      "confusableNotes": [
+        "evaporation / transpiration：前者指水分蒸发，后者特指植物蒸腾。"
+      ]
     },
     {
       "id": "hv-045",
@@ -1794,7 +1888,9 @@
       "notes": [
         "课堂释义：小河"
       ],
-      "examples": [],
+      "examples": [
+        "A small stream flows beneath the bridge."
+      ],
       "sections": [
         {
           "id": "sec-04",
@@ -1833,7 +1929,9 @@
       "notes": [
         "课堂释义：大河"
       ],
-      "examples": [],
+      "examples": [
+        "The river carries sediment to the sea."
+      ],
       "sections": [
         {
           "id": "sec-04",
@@ -1869,7 +1967,9 @@
         "水文循环"
       ],
       "notes": [],
-      "examples": [],
+      "examples": [
+        "The hydrological cycle links the ocean, land and atmosphere."
+      ],
       "sections": [
         {
           "id": "sec-04",
@@ -1905,7 +2005,9 @@
         "地表径流"
       ],
       "notes": [],
-      "examples": [],
+      "examples": [
+        "The paved road directs surface runoff into a ditch."
+      ],
       "sections": [
         {
           "id": "sec-04",
@@ -1943,7 +2045,9 @@
       "notes": [
         "【拼写更正】原文 dissloved 应为 dissolved"
       ],
-      "examples": [],
+      "examples": [
+        "The lab reported total dissolved solids in milligrams per liter."
+      ],
       "sections": [
         {
           "id": "sec-04",
@@ -1969,7 +2073,10 @@
       ],
       "sourceRow": "14",
       "professionalExamples": [],
-      "collocations": []
+      "collocations": [],
+      "forms": [
+        "total dissolved solids"
+      ]
     },
     {
       "id": "hv-050",
@@ -1983,7 +2090,9 @@
       "notes": [
         "课堂释义：水均衡"
       ],
-      "examples": [],
+      "examples": [
+        "We checked the water balance by comparing inputs, outputs and storage changes."
+      ],
       "sections": [
         {
           "id": "sec-04",
@@ -2022,7 +2131,9 @@
       "notes": [
         "课堂释义：水平衡"
       ],
-      "examples": [],
+      "examples": [
+        "The city revised its annual water budget after the drought."
+      ],
       "sections": [
         {
           "id": "sec-04",
@@ -2059,7 +2170,9 @@
         "凝结"
       ],
       "notes": [],
-      "examples": [],
+      "examples": [
+        "Cooling the moist air triggered condensation."
+      ],
       "sections": [
         {
           "id": "sec-04",
@@ -2096,7 +2209,9 @@
         "降雪量"
       ],
       "notes": [],
-      "examples": [],
+      "examples": [
+        "Heavy snowfall closed the mountain pass."
+      ],
       "sections": [
         {
           "id": "sec-04",
@@ -2133,7 +2248,9 @@
         "积雪层（积雪量）"
       ],
       "notes": [],
-      "examples": [],
+      "examples": [
+        "The spring thaw reduced the depth of the snowpack."
+      ],
       "sections": [
         {
           "id": "sec-04",
@@ -2172,7 +2289,9 @@
       "notes": [
         "【待核对】课堂释义“重复循环的”，词义以教材为准"
       ],
-      "examples": [],
+      "examples": [
+        "The pump returns water to the tank in a recirculatory system."
+      ],
       "sections": [
         {
           "id": "sec-04",
@@ -2213,7 +2332,9 @@
       "notes": [
         "课堂释义：地层；地质学术语"
       ],
-      "examples": [],
+      "examples": [
+        "The drill reached a water-bearing formation at 40 meters."
+      ],
       "sections": [
         {
           "id": "sec-04",
@@ -2237,7 +2358,10 @@
       ],
       "sourceRow": "21",
       "professionalExamples": [],
-      "collocations": []
+      "collocations": [],
+      "rareMeanings": [
+        "地质语境中常指地层，而非形成过程。"
+      ]
     },
     {
       "id": "hv-057",
@@ -2254,7 +2378,9 @@
         "课堂释义：淤泥；Unit 5 释义为粉砂",
         "复现；本页释义粉砂"
       ],
-      "examples": [],
+      "examples": [
+        "Fine silt settled on the floodplain."
+      ],
       "sections": [
         {
           "id": "sec-05",
@@ -2298,7 +2424,9 @@
         "课堂释义：孔（隙）度",
         "复现"
       ],
-      "examples": [],
+      "examples": [
+        "We calculated porosity by dividing pore volume by total volume."
+      ],
       "sections": [
         {
           "id": "sec-05",
@@ -2326,7 +2454,10 @@
       ],
       "sourceRow": "2",
       "professionalExamples": [],
-      "collocations": []
+      "collocations": [],
+      "confusableNotes": [
+        "porosity / void ratio：前者用总体积作分母，后者用固体体积作分母。"
+      ]
     },
     {
       "id": "hv-059",
@@ -2341,7 +2472,9 @@
       "notes": [
         "与 Unit 1 复现"
       ],
-      "examples": [],
+      "examples": [
+        "Hydraulic head is constant along an equipotential surface."
+      ],
       "sections": [
         {
           "id": "sec-05",
@@ -2385,7 +2518,9 @@
         "第 4 页原文手写 scepage，规范拼写 seepage；第 10 页复现",
         "复现"
       ],
-      "examples": [],
+      "examples": [
+        "We found seepage at the foot of the dam."
+      ],
       "sections": [
         {
           "id": "sec-05",
@@ -2427,7 +2562,9 @@
       "notes": [
         "复现"
       ],
-      "examples": [],
+      "examples": [
+        "The arrows show the flow field near the pumping well."
+      ],
       "sections": [
         {
           "id": "sec-05",
@@ -2469,7 +2606,9 @@
       "notes": [
         "复现"
       ],
-      "examples": [],
+      "examples": [
+        "We drew a flow net using streamlines and equipotential lines."
+      ],
       "sections": [
         {
           "id": "sec-05",
@@ -2512,7 +2651,9 @@
       "notes": [
         "复现"
       ],
-      "examples": [],
+      "examples": [
+        "Under steady-state flow, head at each point stays constant over time."
+      ],
       "sections": [
         {
           "id": "sec-05",
@@ -2552,7 +2693,9 @@
         "孔隙"
       ],
       "notes": [],
-      "examples": [],
+      "examples": [
+        "A single pore can hold both air and water."
+      ],
       "sections": [
         {
           "id": "sec-06",
@@ -2591,7 +2734,9 @@
       "notes": [
         "课堂释义：不透水的"
       ],
-      "examples": [],
+      "examples": [
+        "An impervious liner prevents leakage from the pond."
+      ],
       "sections": [
         {
           "id": "sec-06",
@@ -2628,7 +2773,9 @@
         "下渗"
       ],
       "notes": [],
-      "examples": [],
+      "examples": [
+        "A soil crust reduced the infiltration of rainwater."
+      ],
       "sections": [
         {
           "id": "sec-06",
@@ -2652,7 +2799,10 @@
       ],
       "sourceRow": "4",
       "professionalExamples": [],
-      "collocations": []
+      "collocations": [],
+      "confusableNotes": [
+        "infiltration / recharge：前者指水进入土壤，后者指水补充到含水层；入渗的水未必都能到达含水层。"
+      ]
     },
     {
       "id": "hv-067",
@@ -2665,7 +2815,9 @@
         "相比之下"
       ],
       "notes": [],
-      "examples": [],
+      "examples": [
+        "In contrast, the sandy layer drained rapidly."
+      ],
       "sections": [
         {
           "id": "sec-06",
@@ -2704,7 +2856,9 @@
       "notes": [
         "课堂释义：被认为是……"
       ],
-      "examples": [],
+      "examples": [
+        "This type of spring came to be referred to as a contact spring."
+      ],
       "sections": [
         {
           "id": "sec-06",
@@ -2743,7 +2897,9 @@
       "notes": [
         "规范拼写 semipervious（也作 semi-pervious）"
       ],
-      "examples": [],
+      "examples": [
+        "A semipervious bed allows slow vertical leakage."
+      ],
       "sections": [
         {
           "id": "sec-06",
@@ -2780,7 +2936,9 @@
         "半隔水层"
       ],
       "notes": [],
-      "examples": [],
+      "examples": [
+        "The aquitard restricts flow between the two aquifers."
+      ],
       "sections": [
         {
           "id": "sec-06",
@@ -2818,7 +2976,9 @@
       "notes": [
         "课堂注释：隔水层（可含水）"
       ],
-      "examples": [],
+      "examples": [
+        "The model treats the clay bed as an aquiclude that stores water but transmits almost none."
+      ],
       "sections": [
         {
           "id": "sec-06",
@@ -2856,7 +3016,9 @@
       "notes": [
         "课堂注释：隔水层（不含水）"
       ],
-      "examples": [],
+      "examples": [
+        "An ideal aquifuge neither stores nor transmits water."
+      ],
       "sections": [
         {
           "id": "sec-06",
@@ -2895,7 +3057,9 @@
       "notes": [
         "课堂释义：越流（如 leaky aquifer 越流含水层）"
       ],
-      "examples": [],
+      "examples": [
+        "The upper layer supplies water to the leaky aquifer below."
+      ],
       "sections": [
         {
           "id": "sec-06",
@@ -2931,7 +3095,9 @@
         "次生的"
       ],
       "notes": [],
-      "examples": [],
+      "examples": [
+        "Fractures create secondary porosity in the rock."
+      ],
       "sections": [
         {
           "id": "sec-06",
@@ -2970,7 +3136,9 @@
       "notes": [
         "课堂释义：空隙"
       ],
-      "examples": [],
+      "examples": [
+        "Water filled the interstice between adjacent grains."
+      ],
       "sections": [
         {
           "id": "sec-06",
@@ -3006,7 +3174,9 @@
         "基岩"
       ],
       "notes": [],
-      "examples": [],
+      "examples": [
+        "The borehole reached solid bedrock below the gravel."
+      ],
       "sections": [
         {
           "id": "sec-07",
@@ -3043,7 +3213,9 @@
         "均质程度"
       ],
       "notes": [],
-      "examples": [],
+      "examples": [
+        "We tested the assumption of homogeneity by sampling several locations."
+      ],
       "sections": [
         {
           "id": "sec-07",
@@ -3080,7 +3252,9 @@
         "均匀的"
       ],
       "notes": [],
-      "examples": [],
+      "examples": [
+        "The model represents the sand as a homogeneous layer."
+      ],
       "sections": [
         {
           "id": "sec-07",
@@ -3117,7 +3291,9 @@
         "不均匀的"
       ],
       "notes": [],
-      "examples": [],
+      "examples": [
+        "The gravel deposit is heterogeneous, with scattered pockets of clay."
+      ],
       "sections": [
         {
           "id": "sec-07",
@@ -3154,7 +3330,9 @@
         "悬着毛管水"
       ],
       "notes": [],
-      "examples": [],
+      "examples": [
+        "Fine pores hold capillary water above the water table."
+      ],
       "sections": [
         {
           "id": "sec-07",
@@ -3190,7 +3368,9 @@
         "饱水带"
       ],
       "notes": [],
-      "examples": [],
+      "examples": [
+        "All connected pores in the zone of saturation are filled with water."
+      ],
       "sections": [
         {
           "id": "sec-07",
@@ -3227,7 +3407,9 @@
         "非饱和带"
       ],
       "notes": [],
-      "examples": [],
+      "examples": [
+        "Air and water share pore space in the unsaturated zone."
+      ],
       "sections": [
         {
           "id": "sec-07",
@@ -3266,7 +3448,9 @@
       "notes": [
         "课堂释义：边界"
       ],
-      "examples": [],
+      "examples": [
+        "Some water remains tightly bound to clay particles."
+      ],
       "sections": [
         {
           "id": "sec-07",
@@ -3290,7 +3474,10 @@
       ],
       "sourceRow": "8",
       "professionalExamples": [],
-      "collocations": []
+      "collocations": [],
+      "rareMeanings": [
+        "在 bound water 中指被束缚的，而非方向。"
+      ]
     },
     {
       "id": "hv-084",
@@ -3302,7 +3489,9 @@
         "田间持水量"
       ],
       "notes": [],
-      "examples": [],
+      "examples": [
+        "After excess water drained away, the soil approached field capacity."
+      ],
       "sections": [
         {
           "id": "sec-07",
@@ -3340,7 +3529,9 @@
         "地下水位"
       ],
       "notes": [],
-      "examples": [],
+      "examples": [
+        "The water table rose after a week of rain."
+      ],
       "sections": [
         {
           "id": "sec-07",
@@ -3377,7 +3568,9 @@
         "测压孔"
       ],
       "notes": [],
-      "examples": [],
+      "examples": [
+        "A piezometer measures hydraulic head at a specific depth."
+      ],
       "sections": [
         {
           "id": "sec-08",
@@ -3416,7 +3609,9 @@
       "notes": [
         "课堂释义：滤水管"
       ],
-      "examples": [],
+      "examples": [
+        "The well screen allows water to enter while keeping coarse grains out."
+      ],
       "sections": [
         {
           "id": "sec-08",
@@ -3440,7 +3635,10 @@
       ],
       "sourceRow": "2",
       "professionalExamples": [],
-      "collocations": []
+      "collocations": [],
+      "rareMeanings": [
+        "日常指屏幕；井的结构中指允许水进入并拦截颗粒的滤水管。"
+      ]
     },
     {
       "id": "hv-088",
@@ -3455,7 +3653,9 @@
       "notes": [
         "如 artesian well 自流井"
       ],
-      "examples": [],
+      "examples": [
+        "Pressure in the artesian aquifer raised water above its roof."
+      ],
       "sections": [
         {
           "id": "sec-08",
@@ -3494,7 +3694,9 @@
       "notes": [
         "confined aquifer 承压含水层"
       ],
-      "examples": [],
+      "examples": [
+        "The confined aquifer lies beneath a thick clay bed."
+      ],
       "sections": [
         {
           "id": "sec-08",
@@ -3518,7 +3720,10 @@
       ],
       "sourceRow": "4",
       "professionalExamples": [],
-      "collocations": []
+      "collocations": [],
+      "confusableNotes": [
+        "confined / unconfined：前者描述承压条件，后者描述潜水条件。"
+      ]
     },
     {
       "id": "hv-090",
@@ -3533,7 +3738,9 @@
       "notes": [
         "unconfined aquifer 潜水含水层"
       ],
-      "examples": [],
+      "examples": [
+        "Rainwater reaches the unconfined aquifer through the soil."
+      ],
       "sections": [
         {
           "id": "sec-08",
@@ -3557,7 +3764,10 @@
       ],
       "sourceRow": "5",
       "professionalExamples": [],
-      "collocations": []
+      "collocations": [],
+      "confusableNotes": [
+        "confined / unconfined：前者描述承压条件，后者描述潜水条件。"
+      ]
     },
     {
       "id": "hv-091",
@@ -3569,7 +3779,9 @@
         "井"
       ],
       "notes": [],
-      "examples": [],
+      "examples": [
+        "The farmer drilled a well beside the barn."
+      ],
       "sections": [
         {
           "id": "sec-08",
@@ -3593,7 +3805,10 @@
       ],
       "sourceRow": "7",
       "professionalExamples": [],
-      "collocations": []
+      "collocations": [],
+      "rareMeanings": [
+        "作副词表示良好，作名词在这里表示取水或观测用的井。"
+      ]
     },
     {
       "id": "hv-092",
@@ -3607,7 +3822,9 @@
       "notes": [
         "课堂注释：没穿过整个完整含水层"
       ],
-      "examples": [],
+      "examples": [
+        "A partially penetrating well taps only part of the aquifer thickness."
+      ],
       "sections": [
         {
           "id": "sec-08",
@@ -3644,7 +3861,9 @@
         "上部隔水层"
       ],
       "notes": [],
-      "examples": [],
+      "examples": [
+        "The upper confining formation limits downward leakage."
+      ],
       "sections": [
         {
           "id": "sec-08",
@@ -3681,7 +3900,9 @@
         "测压水位"
       ],
       "notes": [],
-      "examples": [],
+      "examples": [
+        "The water level in the tube indicates the piezometric head."
+      ],
       "sections": [
         {
           "id": "sec-08",
@@ -3721,7 +3942,9 @@
       "notes": [
         "第 11 页手写“寒武”，与第 7 页 Cambrian 对应"
       ],
-      "examples": [],
+      "examples": [
+        "The lower sandstone dates from the Cambrian period."
+      ],
       "sections": [
         {
           "id": "sec-09",
@@ -3761,7 +3984,9 @@
         "白垩"
       ],
       "notes": [],
-      "examples": [],
+      "examples": [
+        "The soft white chalk contains many tiny pores."
+      ],
       "sections": [
         {
           "id": "sec-09",
@@ -3800,7 +4025,9 @@
       "notes": [
         "课堂打勾"
       ],
-      "examples": [],
+      "examples": [
+        "The rock sample contains both calcite and dolomite."
+      ],
       "sections": [
         {
           "id": "sec-09",
@@ -3838,7 +4065,9 @@
       "notes": [
         "课堂打勾"
       ],
-      "examples": [],
+      "examples": [
+        "Fractures carry water through the granite."
+      ],
       "sections": [
         {
           "id": "sec-09",
@@ -3877,7 +4106,9 @@
       "notes": [
         "课堂打勾"
       ],
-      "examples": [],
+      "examples": [
+        "The filter contains layers of sand and gravel."
+      ],
       "sections": [
         {
           "id": "sec-09",
@@ -3914,7 +4145,9 @@
         "岩溶"
       ],
       "notes": [],
-      "examples": [],
+      "examples": [
+        "Sinkholes are common in this karst landscape."
+      ],
       "sections": [
         {
           "id": "sec-09",
@@ -3953,7 +4186,9 @@
         "课堂打勾",
         "手写大括号注“灰岩”；打勾"
       ],
-      "examples": [],
+      "examples": [
+        "Weakly acidic water dissolves limestone."
+      ],
       "sections": [
         {
           "id": "sec-09",
@@ -3997,7 +4232,9 @@
       "notes": [
         "第 11 页手写“奥陶”，与第 7 页 Ordovician 对应"
       ],
-      "examples": [],
+      "examples": [
+        "The fossils date the layer to the Ordovician period."
+      ],
       "sections": [
         {
           "id": "sec-09",
@@ -4042,7 +4279,9 @@
       "notes": [
         "课堂释义：堆积、包装"
       ],
-      "examples": [],
+      "examples": [
+        "Grain packing affects the amount of pore space."
+      ],
       "sections": [
         {
           "id": "sec-09",
@@ -4066,7 +4305,10 @@
       ],
       "sourceRow": "11",
       "professionalExamples": [],
-      "collocations": []
+      "collocations": [],
+      "rareMeanings": [
+        "描述颗粒时指排列或堆积方式。"
+      ]
     },
     {
       "id": "hv-104",
@@ -4081,7 +4323,9 @@
       "notes": [
         "课堂打勾"
       ],
-      "examples": [],
+      "examples": [
+        "The stream rounded the edges of the pebble."
+      ],
       "sections": [
         {
           "id": "sec-09",
@@ -4120,7 +4364,9 @@
       "notes": [
         "课堂释义：盐岩；打勾"
       ],
-      "examples": [],
+      "examples": [
+        "The core contains a thick layer of rock salt."
+      ],
       "sections": [
         {
           "id": "sec-09",
@@ -4158,7 +4404,9 @@
       "notes": [
         "课堂打勾"
       ],
-      "examples": [],
+      "examples": [
+        "The sandstone consists mainly of cemented sand grains."
+      ],
       "sections": [
         {
           "id": "sec-09",
@@ -4196,7 +4444,9 @@
       "notes": [
         "课堂打勾"
       ],
-      "examples": [],
+      "examples": [
+        "The dark shale splits into thin sheets."
+      ],
       "sections": [
         {
           "id": "sec-09",
@@ -4232,7 +4482,9 @@
         "粉砂岩"
       ],
       "notes": [],
-      "examples": [],
+      "examples": [
+        "The siltstone contains finer grains than the sandstone."
+      ],
       "sections": [
         {
           "id": "sec-09",
@@ -4268,7 +4520,9 @@
         "数量级"
       ],
       "notes": [],
-      "examples": [],
+      "examples": [
+        "The two estimates differ by an order of magnitude."
+      ],
       "sections": [
         {
           "id": "sec-09",
@@ -4306,7 +4560,9 @@
       "notes": [
         "沉积学术语"
       ],
-      "examples": [],
+      "examples": [
+        "The poorly-sorted deposit contains both clay and gravel."
+      ],
       "sections": [
         {
           "id": "sec-09",
@@ -4345,7 +4601,9 @@
       "notes": [
         "课堂释义：被称为"
       ],
-      "examples": [],
+      "examples": [
+        "A rock must meet several criteria to be termed an aquifer."
+      ],
       "sections": [
         {
           "id": "sec-09",
@@ -4381,7 +4639,9 @@
         "孔隙比"
       ],
       "notes": [],
-      "examples": [],
+      "examples": [
+        "The void ratio compares void volume with solid volume."
+      ],
       "sections": [
         {
           "id": "sec-09",
@@ -4405,7 +4665,10 @@
       ],
       "sourceRow": "21",
       "professionalExamples": [],
-      "collocations": []
+      "collocations": [],
+      "confusableNotes": [
+        "porosity / void ratio：前者用总体积作分母，后者用固体体积作分母。"
+      ]
     },
     {
       "id": "hv-113",
@@ -4421,7 +4684,9 @@
       "notes": [
         "本页右下角手写“岩浆岩”，对应第 10 页 magmatic"
       ],
-      "examples": [],
+      "examples": [
+        "The hot spring receives heat from a magmatic source."
+      ],
       "sections": [
         {
           "id": "sec-09",
@@ -4461,7 +4726,9 @@
         "连续介质"
       ],
       "notes": [],
-      "examples": [],
+      "examples": [
+        "The model treats fractured rock as a porous continuum."
+      ],
       "sections": [
         {
           "id": "sec-10",
@@ -4501,7 +4768,9 @@
       "notes": [
         "课堂释义：流量"
       ],
-      "examples": [],
+      "examples": [
+        "We calculated the water flux across the boundary."
+      ],
       "sections": [
         {
           "id": "sec-10",
@@ -4525,7 +4794,10 @@
       ],
       "sourceRow": "2",
       "professionalExamples": [],
-      "collocations": []
+      "collocations": [],
+      "rareMeanings": [
+        "水文语境中常指单位面积、单位时间通过的水量。"
+      ]
     },
     {
       "id": "hv-116",
@@ -4541,7 +4813,9 @@
       "notes": [
         "课堂释义：流量计；本义为压力计/测压管，建议核对教材"
       ],
-      "examples": [],
+      "examples": [
+        "The manometer shows the pressure difference between the two tubes."
+      ],
       "sections": [
         {
           "id": "sec-10",
@@ -4578,7 +4852,9 @@
         "隔水膜"
       ],
       "notes": [],
-      "examples": [],
+      "examples": [
+        "The membrane allows water to pass but retains many salts."
+      ],
       "sections": [
         {
           "id": "sec-10",
@@ -4615,7 +4891,9 @@
         "假定基准面"
       ],
       "notes": [],
-      "examples": [],
+      "examples": [
+        "We measured all elevations relative to an arbitrary datum."
+      ],
       "sections": [
         {
           "id": "sec-10",
@@ -4654,7 +4932,9 @@
       "notes": [
         "课堂标注符号 K"
       ],
-      "examples": [],
+      "examples": [
+        "The pumping test provided an estimate of hydraulic conductivity."
+      ],
       "sections": [
         {
           "id": "sec-10",
@@ -4690,7 +4970,9 @@
         "与……成正比"
       ],
       "notes": [],
-      "examples": [],
+      "examples": [
+        "We expect the flow rate to be directly proportional to the head difference."
+      ],
       "sections": [
         {
           "id": "sec-10",
@@ -4714,7 +4996,10 @@
       ],
       "sourceRow": "7",
       "professionalExamples": [],
-      "collocations": []
+      "collocations": [],
+      "forms": [
+        "to be directly proportional to"
+      ]
     },
     {
       "id": "hv-121",
@@ -4728,7 +5013,9 @@
       "notes": [
         "课堂释义：反比；inversely proportional 与……成反比"
       ],
-      "examples": [],
+      "examples": [
+        "For a fixed discharge, velocity varies inversely with cross-sectional area."
+      ],
       "sections": [
         {
           "id": "sec-10",
@@ -4752,7 +5039,10 @@
       ],
       "sourceRow": "8",
       "professionalExamples": [],
-      "collocations": []
+      "collocations": [],
+      "forms": [
+        "inversely"
+      ]
     },
     {
       "id": "hv-122",
@@ -4765,7 +5055,9 @@
         "经验定律"
       ],
       "notes": [],
-      "examples": [],
+      "examples": [
+        "The researchers derived an empirical law from laboratory measurements."
+      ],
       "sections": [
         {
           "id": "sec-10",
@@ -4802,7 +5094,9 @@
         "水力坡降"
       ],
       "notes": [],
-      "examples": [],
+      "examples": [
+        "The hydraulic gradient equals head loss divided by flow distance."
+      ],
       "sections": [
         {
           "id": "sec-10",
@@ -4841,7 +5135,9 @@
       "notes": [
         "【拼写提示】原文手写 base flow；规范术语 baseflow / base flow"
       ],
-      "examples": [],
+      "examples": [
+        "Groundwater sustains base flow during dry weather."
+      ],
       "sections": [
         {
           "id": "sec-11",
@@ -4879,7 +5175,9 @@
       "notes": [
         "氢的稳定同位素"
       ],
-      "examples": [],
+      "examples": [
+        "A deuterium atom has one proton and one neutron."
+      ],
       "sections": [
         {
           "id": "sec-11",
@@ -4916,7 +5214,9 @@
         "示踪染料"
       ],
       "notes": [],
-      "examples": [],
+      "examples": [
+        "We injected a fluorescent dye to trace the flow path."
+      ],
       "sections": [
         {
           "id": "sec-11",
@@ -4953,7 +5253,9 @@
         "起伏（如水位波动）"
       ],
       "notes": [],
-      "examples": [],
+      "examples": [
+        "The recorder detected a daily fluctuation in water level."
+      ],
       "sections": [
         {
           "id": "sec-11",
@@ -4993,7 +5295,9 @@
       "notes": [
         "课堂释义：观测站；拼写 gage / gauge 通用"
       ],
-      "examples": [],
+      "examples": [
+        "The gauge records river stage every fifteen minutes."
+      ],
       "sections": [
         {
           "id": "sec-11",
@@ -5017,7 +5321,10 @@
       ],
       "sourceRow": "5",
       "professionalExamples": [],
-      "collocations": []
+      "collocations": [],
+      "forms": [
+        "gauge"
+      ]
     },
     {
       "id": "hv-129",
@@ -5029,7 +5336,9 @@
         "同位素的"
       ],
       "notes": [],
-      "examples": [],
+      "examples": [
+        "The two springs have different isotopic signatures."
+      ],
       "sections": [
         {
           "id": "sec-11",
@@ -5066,7 +5375,9 @@
         "稀有气体"
       ],
       "notes": [],
-      "examples": [],
+      "examples": [
+        "Helium is a noble gas used in groundwater studies."
+      ],
       "sections": [
         {
           "id": "sec-11",
@@ -5102,7 +5413,9 @@
         "参数"
       ],
       "notes": [],
-      "examples": [],
+      "examples": [
+        "We adjusted one model parameter at a time."
+      ],
       "sections": [
         {
           "id": "sec-11",
@@ -5140,7 +5453,9 @@
       "notes": [
         "课堂括号注：hydrogen 氢"
       ],
-      "examples": [],
+      "examples": [
+        "The sample contained traces of radioactive tritium."
+      ],
       "sections": [
         {
           "id": "sec-11",
@@ -5178,7 +5493,9 @@
       "notes": [
         "课堂括号补充"
       ],
-      "examples": [],
+      "examples": [
+        "Each water molecule contains two hydrogen atoms."
+      ],
       "sections": [
         {
           "id": "sec-11",
@@ -5217,7 +5534,9 @@
       "notes": [
         "课堂标注二者同义"
       ],
-      "examples": [],
+      "examples": [
+        "The ridge marks the edge of the watershed."
+      ],
       "sections": [
         {
           "id": "sec-11",
@@ -5241,7 +5560,10 @@
       ],
       "sourceRow": "11",
       "professionalExamples": [],
-      "collocations": []
+      "collocations": [],
+      "forms": [
+        "watershed"
+      ]
     },
     {
       "id": "hv-135",
@@ -5255,7 +5577,9 @@
       "notes": [
         "【拼写更正】原文 artifical 应为 artificial"
       ],
-      "examples": [],
+      "examples": [
+        "The city uses infiltration ponds for artificial recharge."
+      ],
       "sections": [
         {
           "id": "sec-11",
@@ -5296,7 +5620,9 @@
       "notes": [
         "课堂释义：流量过程分割"
       ],
-      "examples": [],
+      "examples": [
+        "We used hydrograph separation to estimate the groundwater contribution to streamflow."
+      ],
       "sections": [
         {
           "id": "sec-11",
@@ -5333,7 +5659,9 @@
         "优先流"
       ],
       "notes": [],
-      "examples": [],
+      "examples": [
+        "Root channels allow preferential flow through the soil."
+      ],
       "sections": [
         {
           "id": "sec-11",
@@ -5372,7 +5700,9 @@
       "notes": [
         "【拼写更正】原文 content 首字母形似 a，规范 content"
       ],
-      "examples": [],
+      "examples": [
+        "The probe measures soil water content."
+      ],
       "sections": [
         {
           "id": "sec-11",
@@ -5411,7 +5741,9 @@
         "flow line"
       ],
       "notes": [],
-      "examples": [],
+      "examples": [
+        "A flow line follows the local direction of groundwater movement."
+      ],
       "sections": [
         {
           "id": "sec-11",
@@ -5448,7 +5780,9 @@
         "时滞"
       ],
       "notes": [],
-      "examples": [],
+      "examples": [
+        "There was a time lag between peak rainfall and peak discharge."
+      ],
       "sections": [
         {
           "id": "sec-11",
@@ -5485,7 +5819,9 @@
         "瞬变流"
       ],
       "notes": [],
-      "examples": [],
+      "examples": [
+        "Changing water levels required a transient flow model."
+      ],
       "sections": [
         {
           "id": "sec-11",
@@ -5523,7 +5859,9 @@
         "堵塞物"
       ],
       "notes": [],
-      "examples": [],
+      "examples": [
+        "Fine particles can clog the well screen."
+      ],
       "sections": [
         {
           "id": "sec-12",
@@ -5560,7 +5898,9 @@
         "定水头边界"
       ],
       "notes": [],
-      "examples": [],
+      "examples": [
+        "We represented the reservoir as a boundary of specified head."
+      ],
       "sections": [
         {
           "id": "sec-12",
@@ -5596,7 +5936,9 @@
         "滑坡"
       ],
       "notes": [],
-      "examples": [],
+      "examples": [
+        "A landslide blocked the river after heavy rain."
+      ],
       "sections": [
         {
           "id": "sec-12",
@@ -5632,7 +5974,9 @@
         "边坡稳定性"
       ],
       "notes": [],
-      "examples": [],
+      "examples": [
+        "Engineers assessed slope stability before filling the reservoir."
+      ],
       "sections": [
         {
           "id": "sec-12",
@@ -5669,7 +6013,9 @@
         "水的来源"
       ],
       "notes": [],
-      "examples": [],
+      "examples": [
+        "The study used isotope ratios to investigate water origins."
+      ],
       "sections": [
         {
           "id": "sec-12",
@@ -5705,7 +6051,9 @@
         "地热系统"
       ],
       "notes": [],
-      "examples": [],
+      "examples": [
+        "Hot springs provide clues about deep geothermal systems."
+      ],
       "sections": [
         {
           "id": "sec-12",
@@ -5742,7 +6090,9 @@
         "热水"
       ],
       "notes": [],
-      "examples": [],
+      "examples": [
+        "The borehole encountered thermal groundwater at depth."
+      ],
       "sections": [
         {
           "id": "sec-12",
@@ -5778,7 +6128,9 @@
         "动态对流的"
       ],
       "notes": [],
-      "examples": [],
+      "examples": [
+        "The simulation shows a dynamic convective system driven by heat from below."
+      ],
       "sections": [
         {
           "id": "sec-12",
@@ -5814,7 +6166,9 @@
         "亚洲"
       ],
       "notes": [],
-      "examples": [],
+      "examples": [
+        "The Yangtze is the longest river in Asia."
+      ],
       "sections": [
         {
           "id": "sec-13",
@@ -5850,7 +6204,9 @@
         "欧洲"
       ],
       "notes": [],
-      "examples": [],
+      "examples": [
+        "The Danube flows across much of central and southeastern Europe."
+      ],
       "sections": [
         {
           "id": "sec-13",
@@ -5886,7 +6242,9 @@
         "非洲"
       ],
       "notes": [],
-      "examples": [],
+      "examples": [
+        "The Nile flows north through northeastern Africa."
+      ],
       "sections": [
         {
           "id": "sec-13",
@@ -5924,7 +6282,9 @@
       "notes": [
         "课堂打勾"
       ],
-      "examples": [],
+      "examples": [
+        "The Great Lakes lie in North America."
+      ],
       "sections": [
         {
           "id": "sec-13",
@@ -5960,7 +6320,9 @@
         "南美洲"
       ],
       "notes": [],
-      "examples": [],
+      "examples": [
+        "The Amazon drains a vast area of South America."
+      ],
       "sections": [
         {
           "id": "sec-13",
@@ -5996,7 +6358,9 @@
         "大洋洲 / 澳大利亚"
       ],
       "notes": [],
-      "examples": [],
+      "examples": [
+        "Australia is the largest country in Oceania."
+      ],
       "sections": [
         {
           "id": "sec-13",
@@ -6020,7 +6384,10 @@
       ],
       "sourceRow": "6",
       "professionalExamples": [],
-      "collocations": []
+      "collocations": [],
+      "forms": [
+        "Oceania"
+      ]
     },
     {
       "id": "hv-156",
@@ -6032,7 +6399,9 @@
         "南极洲"
       ],
       "notes": [],
-      "examples": [],
+      "examples": [
+        "A thick ice sheet covers most of Antarctica."
+      ],
       "sections": [
         {
           "id": "sec-13",
@@ -6071,7 +6440,9 @@
       "notes": [
         "【拼写更正】原文 Quanternary 应为 Quaternary"
       ],
-      "examples": [],
+      "examples": [
+        "Glaciers shaped the valley during the Quaternary period."
+      ],
       "sections": [
         {
           "id": "sec-13",
@@ -6109,7 +6480,9 @@
         "离子"
       ],
       "notes": [],
-      "examples": [],
+      "examples": [
+        "An ion carries an electric charge."
+      ],
       "sections": [
         {
           "id": "sec-13",
@@ -6145,7 +6518,9 @@
         "元素"
       ],
       "notes": [],
-      "examples": [],
+      "examples": [
+        "Oxygen is the most abundant element in water by mass."
+      ],
       "sections": [
         {
           "id": "sec-13",
@@ -6182,7 +6557,9 @@
         "负离子"
       ],
       "notes": [],
-      "examples": [],
+      "examples": [
+        "A negatively charged ion is called an anion."
+      ],
       "sections": [
         {
           "id": "sec-13",
@@ -6206,7 +6583,10 @@
       ],
       "sourceRow": "14",
       "professionalExamples": [],
-      "collocations": []
+      "collocations": [],
+      "confusableNotes": [
+        "anion / cation：前者带负电，后者带正电。"
+      ]
     },
     {
       "id": "hv-161",
@@ -6219,7 +6599,9 @@
         "正离子"
       ],
       "notes": [],
-      "examples": [],
+      "examples": [
+        "A positively charged ion is called a cation."
+      ],
       "sections": [
         {
           "id": "sec-13",
@@ -6243,7 +6625,10 @@
       ],
       "sourceRow": "15",
       "professionalExamples": [],
-      "collocations": []
+      "collocations": [],
+      "confusableNotes": [
+        "anion / cation：前者带负电，后者带正电。"
+      ]
     },
     {
       "id": "hv-162",
@@ -6255,7 +6640,9 @@
         "钠（Na）"
       ],
       "notes": [],
-      "examples": [],
+      "examples": [
+        "Dissolving table salt releases sodium and chloride ions."
+      ],
       "sections": [
         {
           "id": "sec-13",
@@ -6291,7 +6678,9 @@
         "钙（Ca）"
       ],
       "notes": [],
-      "examples": [],
+      "examples": [
+        "Dissolved calcium contributes to water hardness."
+      ],
       "sections": [
         {
           "id": "sec-13",
@@ -6327,7 +6716,9 @@
         "钾（K）"
       ],
       "notes": [],
-      "examples": [],
+      "examples": [
+        "The fertilizer supplies potassium to crops."
+      ],
       "sections": [
         {
           "id": "sec-13",
@@ -6363,7 +6754,9 @@
         "镁（Mg）"
       ],
       "notes": [],
-      "examples": [],
+      "examples": [
+        "The lab measured magnesium as part of the hardness analysis."
+      ],
       "sections": [
         {
           "id": "sec-13",
@@ -6399,7 +6792,9 @@
         "氯（Cl）"
       ],
       "notes": [],
-      "examples": [],
+      "examples": [
+        "The treatment plant uses chlorine to disinfect water."
+      ],
       "sections": [
         {
           "id": "sec-13",
@@ -6436,7 +6831,9 @@
         "碳酸氢根（HCO₃⁻）"
       ],
       "notes": [],
-      "examples": [],
+      "examples": [
+        "The dominant anion in the spring water is bicarbonate."
+      ],
       "sections": [
         {
           "id": "sec-13",
@@ -6474,7 +6871,9 @@
       "notes": [
         "也作 sulphate"
       ],
-      "examples": [],
+      "examples": [
+        "Dissolving gypsum releases calcium and sulfate into water."
+      ],
       "sections": [
         {
           "id": "sec-13",
@@ -6510,7 +6909,9 @@
         "硝酸根（NO₃⁻）"
       ],
       "notes": [],
-      "examples": [],
+      "examples": [
+        "The team monitored nitrate near fertilized fields."
+      ],
       "sections": [
         {
           "id": "sec-13",
@@ -6546,7 +6947,9 @@
         "碳酸根（CO₃²⁻）"
       ],
       "notes": [],
-      "examples": [],
+      "examples": [
+        "The shells consist mainly of calcium carbonate."
+      ],
       "sections": [
         {
           "id": "sec-13",
@@ -6582,7 +6985,9 @@
         "同位素"
       ],
       "notes": [],
-      "examples": [],
+      "examples": [
+        "Oxygen-18 is a stable isotope of oxygen."
+      ],
       "sections": [
         {
           "id": "sec-13",
@@ -6621,7 +7026,9 @@
       "notes": [
         "课堂释义：碎屑岩"
       ],
-      "examples": [],
+      "examples": [
+        "Sandstone is a clastic rock made of cemented fragments."
+      ],
       "sections": [
         {
           "id": "sec-13",
@@ -6659,7 +7066,9 @@
       "notes": [
         "课堂打勾"
       ],
-      "examples": [],
+      "examples": [
+        "The mudstone formed from compacted mud."
+      ],
       "sections": [
         {
           "id": "sec-13",
@@ -6695,7 +7104,9 @@
         "沉积物"
       ],
       "notes": [],
-      "examples": [],
+      "examples": [
+        "The reservoir traps sediment carried by the river."
+      ],
       "sections": [
         {
           "id": "sec-13",
