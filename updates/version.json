@@ -6,8 +6,8 @@
   "appId": "com.hydrovocab.app",
   "format": 1,
   "minApkVersion": "2.2.1",
-  "vocabSha256": "eea02c57e9b22d648f8017409b0bd24fecc3178e7a2b4dd06c58d9f7732b7a60",
-  "vocabVersion": "1",
-  "webSha256": "398f7fa2bd2e71fc1a12447ac3046999d95c3c2a4ecaa409e7f4ea9dc7944dab",
-  "webVersion": "3.0.0"
+  "vocabSha256": "3cc9d1f6f4eddf67a0df15bf5be20b12034b920be7294413aba0e4af889d40d3",
+  "vocabVersion": "2",
+  "webSha256": "a92ae6afd53d68d61cb7e70a0cf590ad802dd28d0a2bf2b4e2cc27408547641c",
+  "webVersion": "3.1.0"
 }
